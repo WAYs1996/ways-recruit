@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>株式会社WAYs オンライン面談のご予約</title>
+<meta name="robots" content="noindex">
+<style>
+  :root { --main:#0b5a6b; --line:#d9e2e5; --bg:#f6f8f9; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Hiragino Sans","Noto Sans JP",sans-serif; color:#1d2b30; background:var(--bg); }
+  .wrap { max-width:720px; margin:0 auto; padding:20px 16px 120px; }
+  h1 { font-size:20px; margin:4px 0 6px; }
+  .lead { font-size:14px; line-height:1.7; color:#44555b; margin:0 0 16px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .card h2 { font-size:15px; margin:0 0 10px; }
+  .day { margin:12px 0 4px; font-weight:700; font-size:14px; }
+  .slots { display:flex; flex-wrap:wrap; gap:8px; }
+  .slot { border:1px solid var(--line); background:#fff; border-radius:8px; padding:8px 10px; font-size:14px; cursor:pointer; min-width:64px; }
+  .slot.on { background:var(--main); color:#fff; border-color:var(--main); }
+  .slot:disabled { opacity:.4; cursor:default; }
+  label { display:block; font-size:13px; margin:10px 0 4px; color:#44555b; }
+  input { width:100%; font-size:16px; padding:10px; border:1px solid var(--line); border-radius:8px; }
+  .picked { font-size:14px; line-height:1.8; }
+  .bar { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line); padding:12px 16px; }
+  .bar .in { max-width:720px; margin:0 auto; display:flex; gap:12px; align-items:center; }
+  .count { flex:1; font-size:14px; }
+  button.go { background:var(--main); color:#fff; border:0; border-radius:10px; padding:12px 20px; font-size:15px; font-weight:700; }
+  button.go:disabled { background:#9fb4ba; }
+  .err { color:#b3261e; font-size:14px; margin-top:8px; white-space:pre-wrap; }
+  .done { text-align:center; padding:40px 16px; }
+  .muted { color:#6b7c82; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <h1>オンライン面談のご予約</h1>
+  <p class="lead">株式会社WAYsのオンライン面談（約30分・Google Meet）のご予約ページです。<br>
+  ご都合のよい日時を<b>3つ</b>選んで送信してください。担当者が1つに決めて、Google MeetのURLをメールでお送りします。</p>
+
+  <div class="card">
+    <h2>1. ご都合のよい日時を3つ選ぶ</h2>
+    <div id="slots" class="muted">空いている日時を読み込んでいます…</div>
+  </div>
+
+  <div class="card">
+    <h2>2. お名前と連絡先</h2>
+    <label for="name">お名前（応募時と同じ表記）</label>
+    <input id="name" autocomplete="name">
+    <label for="email">メールアドレス（確定のご連絡とリマインドをお送りします）</label>
+    <input id="email" type="email" autocomplete="email">
+    <label for="phone">電話番号（任意）</label>
+    <input id="phone" type="tel" autocomplete="tel">
+    <div class="err" id="err"></div>
+  </div>
+</div>
+<div class="bar"><div class="in">
+  <div class="count" id="count">あと3つ選んでください</div>
+  <button class="go" id="go" disabled>送信する</button>
+</div></div>
+
+<script src="api.js"></script>
+<script>
+  const picked = [];
+  const el = id => document.getElementById(id);
+  function render(days) {
+    const box = el('slots'); box.textContent = '';
+    if (!days.length) { box.textContent = '現在ご予約いただける日時がありません。お手数ですが、応募時のメッセージにご返信ください。'; return; }
+    days.forEach(d => {
+      const h = document.createElement('div'); h.className = 'day'; h.textContent = d.date; box.appendChild(h);
+      const w = document.createElement('div'); w.className = 'slots';
+      d.slots.forEach(s => {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'slot'; b.textContent = s.label;
+        b.dataset.iso = s.iso; b.dataset.label = d.date + ' ' + s.label + '〜';
+        b.onclick = () => toggle(b); w.appendChild(b);
+      });
+      box.appendChild(w);
+    });
+  }
+  function toggle(b) {
+    const i = picked.findIndex(p => p.iso === b.dataset.iso);
+    if (i >= 0) { picked.splice(i, 1); b.classList.remove('on'); }
+    else if (picked.length < 3) { picked.push({ iso: b.dataset.iso, label: b.dataset.label }); b.classList.add('on'); }
+    const left = 3 - picked.length;
+    el('count').textContent = left ? 'あと' + left + 'つ選んでください' : '3つ選びました：' + picked.map(p => p.label).join('／');
+    el('go').disabled = left !== 0;
+  }
+  el('go').onclick = () => {
+    el('err').textContent = ''; el('go').disabled = true; el('go').textContent = '送信中…';
+    google.script.run
+      .withSuccessHandler(res => {
+        const app = el('app'); app.textContent = '';
+        const d = document.createElement('div'); d.className = 'done';
+        const h = document.createElement('h1'); h.textContent = '送信しました';
+        const p = document.createElement('p'); p.className = 'lead';
+        p.textContent = 'ご希望の日時を受け付けました。担当者が日時を確定し、Google MeetのURLをメールでお送りします。\n\n' + res.list;
+        p.style.whiteSpace = 'pre-wrap';
+        d.appendChild(h); d.appendChild(p); app.appendChild(d);
+        document.querySelector('.bar').remove();
+      })
+      .withFailureHandler(e => { el('err').textContent = e.message; el('go').disabled = false; el('go').textContent = '送信する'; })
+      .submitRequest({ name: el('name').value, email: el('email').value, phone: el('phone').value, picks: picked.map(p => p.iso) });
+  };
+  google.script.run.withSuccessHandler(render)
+    .withFailureHandler(() => { el('slots').textContent = '読み込みに失敗しました。ページを再読み込みしてください。'; })
+    .getSlots();
+</script>
+</body>
+</html>
