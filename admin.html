@@ -20,6 +20,8 @@
   button.cancel { border-color:#b3261e; color:#b3261e; }
   input, select { font-size:14px; padding:8px 10px; border:1px solid #d9e2e5; border-radius:8px; }
   a { color:#0b5a6b; }
+  .who-tag { background:#e6eef8; color:#1f4f8a; }
+  select.who { border-color:#9fb6d6; }
 </style>
 </head>
 <body>
@@ -29,7 +31,7 @@
   <p class="muted">候補が届いた人は、1つ選んで「この日時で確定」を押してください。Meetの発行・確定メール・仮押さえの解除は自動で行います。このページのURLは担当者以外に共有しないでください。</p>
   <div class="card">
     <div class="name">面談を直接登録する（日時が決まっている人）</div>
-    <p class="muted" style="margin:4px 0 0">電話で日時を決めた人などはここで登録します。カレンダーに入り、前日・1時間前・10分前にリマインドが届きます（細田さんにもカレンダーの通知が出ます）。</p>
+    <p class="muted" style="margin:4px 0 0">電話で日時を決めた人などはここで登録します。カレンダーに入り、前日・1時間前・10分前にリマインドが届きます。</p>
     <div class="row">
       <input id="bName" placeholder="名前（例：高津 凪沙）" style="flex:1;min-width:160px">
       <input id="bEmail" placeholder="メールアドレス" style="flex:1;min-width:200px">
@@ -37,6 +39,7 @@
     </div>
     <div class="row">
       <input id="bDate" type="datetime-local" step="1800">
+      <select id="bWho" class="who"></select>
       <select id="bKind"><option value="online">オンライン（Meet発行）</option><option value="phone">電話</option></select>
       <label class="muted"><input type="checkbox" id="bNotify" checked> 案内メールを送る</label>
       <button class="ok" id="bAdd">登録する</button>
@@ -44,6 +47,15 @@
     <div class="muted" id="bMsg"></div>
   </div>
   <div id="list" class="muted">読み込んでいます…</div>
+  <div class="card">
+    <div class="name">面談の担当者</div>
+    <p class="muted" style="margin:4px 0 0">ここに登録した人を、面談ごとに担当者として選べます。カレンダーの予定名にも「（担当：名前）」が入ります。</p>
+    <div class="row" id="whoList"></div>
+    <div class="row">
+      <input id="whoNew" placeholder="名前（例：細田）" style="width:180px">
+      <button id="whoAdd">追加する</button>
+    </div>
+  </div>
 </div>
 <script src="api.js"></script>
 <script>
@@ -51,6 +63,34 @@
   document.getElementById('toShift').href = 'shift-admin.html?k=' + KEY;
   const el = id => document.getElementById(id);
   function t(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  let WHO = [];
+  function whoSelect(current) {
+    const s = t('select', 'who');
+    const names = WHO.slice(); if (current && names.indexOf(current) < 0) names.push(current);
+    s.appendChild(new Option('担当者：未定', ''));
+    names.forEach(n => s.appendChild(new Option('担当：' + n, n)));
+    s.value = current || '';
+    return s;
+  }
+  function fillDirectWho() { const old = el('bWho'); const s = whoSelect(old.value); s.id = 'bWho'; old.replaceWith(s); }
+  function renderWho() {
+    const box = el('whoList'); box.textContent = '';
+    if (!WHO.length) box.appendChild(t('span', 'muted', 'まだ登録がありません'));
+    WHO.forEach(n => {
+      const b = t('button', null, n + '　×');
+      b.title = 'リストから外す';
+      b.onclick = () => { if (confirm(n + ' さんを担当者リストから外します（登録済みの面談の担当はそのまま）')) saveWho(WHO.filter(x => x !== n)); };
+      box.appendChild(b);
+    });
+    fillDirectWho();
+  }
+  function saveWho(list) {
+    google.script.run.withSuccessHandler(l => { WHO = l; renderWho(); load(); }).withFailureHandler(e => alert(e.message)).adminSaveInterviewers(KEY, list);
+  }
+  el('whoAdd').onclick = () => { const n = el('whoNew').value.trim(); if (!n) return; el('whoNew').value = ''; saveWho(WHO.concat([n])); };
+  function loadWho() {
+    google.script.run.withSuccessHandler(l => { WHO = l || []; renderWho(); load(); }).withFailureHandler(e => el('list').textContent = e.message).adminInterviewers(KEY);
+  }
   function load() {
     google.script.run.withSuccessHandler(render).withFailureHandler(e => el('list').textContent = e.message).adminList(KEY);
   }
@@ -60,17 +100,20 @@
     items.forEach(r => {
       const c = t('div', 'card');
       const h = t('div', 'name', r.name);
+      if (r.interviewer) h.appendChild(t('span', 'tag who-tag', '担当：' + r.interviewer));
       h.appendChild(t('span', 'tag ' + r.status, r.status === 'pending' ? '確定待ち' : (r.kind === 'phone' ? '確定済み（電話）' : '確定済み（オンライン）')));
       c.appendChild(h);
       c.appendChild(t('div', 'muted', r.email + (r.phone ? '／' + r.phone : '') + '　受付：' + r.created));
       if (r.status === 'pending') {
         const row = t('div', 'row');
+        const who = whoSelect('');
+        row.appendChild(who);
         r.slots.forEach(s => {
           const b = t('button', 'ok', s.label + ' で確定');
           b.onclick = () => {
-            if (!confirm(r.name + ' さんの面談を ' + s.label + ' で確定し、確定メールを送ります。よろしいですか？')) return;
+            if (!confirm(r.name + ' さんの面談を ' + s.label + ' で確定し、確定メールを送ります。' + (who.value ? '担当：' + who.value : '担当者：未定') + '　よろしいですか？')) return;
             b.disabled = true; b.textContent = '確定中…';
-            google.script.run.withSuccessHandler(load).withFailureHandler(e => { alert(e.message); load(); }).adminConfirm(KEY, r.row, s.iso);
+            google.script.run.withSuccessHandler(load).withFailureHandler(e => { alert(e.message); load(); }).adminConfirm(KEY, r.row, s.iso, who.value);
           };
           row.appendChild(b);
         });
@@ -79,6 +122,12 @@
         const d = t('div', 'row');
         d.appendChild(t('span', null, '確定：' + r.confirmed + '　'));
         if (r.meetUrl && /^https:\/\//.test(r.meetUrl)) { const a = t('a', null, 'Meetを開く'); a.href = r.meetUrl; a.target = '_blank'; d.appendChild(a); }
+        const who = whoSelect(r.interviewer);
+        who.onchange = () => {
+          who.disabled = true;
+          google.script.run.withSuccessHandler(() => { who.disabled = false; }).withFailureHandler(e => { alert(e.message); load(); }).adminSetInterviewer(KEY, r.row, who.value);
+        };
+        d.appendChild(who);
         c.appendChild(d);
       }
       const cr = t('div', 'row');
@@ -103,9 +152,9 @@
       ['bName', 'bEmail', 'bPhone', 'bDate'].forEach(id => el(id).value = '');
       load();
     }).withFailureHandler(e => { el('bAdd').disabled = false; el('bMsg').textContent = e.message; })
-      .adminAddBooking(KEY, { name: el('bName').value, email: el('bEmail').value, phone: el('bPhone').value, iso, kind: el('bKind').value, notify: el('bNotify').checked });
+      .adminAddBooking(KEY, { name: el('bName').value, email: el('bEmail').value, phone: el('bPhone').value, iso, kind: el('bKind').value, notify: el('bNotify').checked, interviewer: el('bWho').value });
   };
-  load();
+  loadWho();
 </script>
 </body>
 </html>
