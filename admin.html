@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WAYs 面談予約の管理</title>
+<meta name="robots" content="noindex">
+<style>
+  body { margin:0; font-family:"Hiragino Sans","Noto Sans JP",sans-serif; color:#1d2b30; background:#f6f8f9; }
+  .wrap { max-width:860px; margin:0 auto; padding:20px 16px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .muted { color:#6b7c82; font-size:13px; }
+  .card { background:#fff; border:1px solid #d9e2e5; border-radius:12px; padding:14px 16px; margin:12px 0; }
+  .name { font-weight:700; font-size:16px; }
+  .tag { display:inline-block; font-size:12px; border-radius:6px; padding:2px 8px; margin-left:8px; }
+  .pending { background:#fff3d6; color:#7a5200; } .confirmed { background:#dff3e6; color:#1d6b3a; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  button { border:1px solid #0b5a6b; background:#fff; color:#0b5a6b; border-radius:8px; padding:8px 12px; font-size:14px; cursor:pointer; }
+  button.ok { background:#0b5a6b; color:#fff; }
+  button.cancel { border-color:#b3261e; color:#b3261e; }
+  input, select { font-size:14px; padding:8px 10px; border:1px solid #d9e2e5; border-radius:8px; }
+  a { color:#0b5a6b; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p style="margin:0 0 8px"><a id="toShift" href="#" style="color:#0b5a6b;font-size:14px">稼働日の管理へ →</a></p>
+  <h1>面談予約の管理</h1>
+  <p class="muted">候補が届いた人は、1つ選んで「この日時で確定」を押してください。Meetの発行・確定メール・仮押さえの解除は自動で行います。このページのURLは担当者以外に共有しないでください。</p>
+  <div class="card">
+    <div class="name">面談を直接登録する（日時が決まっている人）</div>
+    <p class="muted" style="margin:4px 0 0">電話で日時を決めた人などはここで登録します。カレンダーに入り、前日・1時間前・10分前にリマインドが届きます（細田さんにもカレンダーの通知が出ます）。</p>
+    <div class="row">
+      <input id="bName" placeholder="名前（例：高津 凪沙）" style="flex:1;min-width:160px">
+      <input id="bEmail" placeholder="メールアドレス" style="flex:1;min-width:200px">
+      <input id="bPhone" placeholder="電話番号" style="width:140px">
+    </div>
+    <div class="row">
+      <input id="bDate" type="datetime-local" step="1800">
+      <select id="bKind"><option value="online">オンライン（Meet発行）</option><option value="phone">電話</option></select>
+      <label class="muted"><input type="checkbox" id="bNotify" checked> 案内メールを送る</label>
+      <button class="ok" id="bAdd">登録する</button>
+    </div>
+    <div class="muted" id="bMsg"></div>
+  </div>
+  <div id="list" class="muted">読み込んでいます…</div>
+</div>
+<script src="api.js"></script>
+<script>
+  const KEY = (new URLSearchParams(location.search).get('k') || '').replace(/[^0-9a-f]/g, '');
+  document.getElementById('toShift').href = 'shift-admin.html?k=' + KEY;
+  const el = id => document.getElementById(id);
+  function t(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function load() {
+    google.script.run.withSuccessHandler(render).withFailureHandler(e => el('list').textContent = e.message).adminList(KEY);
+  }
+  function render(items) {
+    const box = el('list'); box.textContent = '';
+    if (!items.length) { box.textContent = '確定待ち・確定済みの予約はありません。'; return; }
+    items.forEach(r => {
+      const c = t('div', 'card');
+      const h = t('div', 'name', r.name);
+      h.appendChild(t('span', 'tag ' + r.status, r.status === 'pending' ? '確定待ち' : (r.kind === 'phone' ? '確定済み（電話）' : '確定済み（オンライン）')));
+      c.appendChild(h);
+      c.appendChild(t('div', 'muted', r.email + (r.phone ? '／' + r.phone : '') + '　受付：' + r.created));
+      if (r.status === 'pending') {
+        const row = t('div', 'row');
+        r.slots.forEach(s => {
+          const b = t('button', 'ok', s.label + ' で確定');
+          b.onclick = () => {
+            if (!confirm(r.name + ' さんの面談を ' + s.label + ' で確定し、確定メールを送ります。よろしいですか？')) return;
+            b.disabled = true; b.textContent = '確定中…';
+            google.script.run.withSuccessHandler(load).withFailureHandler(e => { alert(e.message); load(); }).adminConfirm(KEY, r.row, s.iso);
+          };
+          row.appendChild(b);
+        });
+        c.appendChild(row);
+      } else {
+        const d = t('div', 'row');
+        d.appendChild(t('span', null, '確定：' + r.confirmed + '　'));
+        if (r.meetUrl && /^https:\/\//.test(r.meetUrl)) { const a = t('a', null, 'Meetを開く'); a.href = r.meetUrl; a.target = '_blank'; d.appendChild(a); }
+        c.appendChild(d);
+      }
+      const cr = t('div', 'row');
+      const x = t('button', 'cancel', 'キャンセル（仮押さえ・予定を削除）');
+      x.onclick = () => {
+        if (!confirm(r.name + ' さんの予約をキャンセルします。応募者へのメールは送りません。よろしいですか？')) return;
+        google.script.run.withSuccessHandler(load).withFailureHandler(e => { alert(e.message); load(); }).adminCancel(KEY, r.row);
+      };
+      cr.appendChild(x); c.appendChild(cr);
+      box.appendChild(c);
+    });
+  }
+  el('bAdd').onclick = () => {
+    const v = el('bDate').value;
+    if (!el('bName').value || !v) { el('bMsg').textContent = '名前と日時を入力してください'; return; }
+    const iso = new Date(v + ':00+09:00').toISOString();
+    if (!confirm(el('bName').value + ' さんの面談を ' + v.replace('T', ' ') + ' で登録します。' + (el('bNotify').checked && el('bEmail').value ? '案内メールも送ります。' : ''))) return;
+    el('bAdd').disabled = true; el('bMsg').textContent = '登録中…';
+    google.script.run.withSuccessHandler(r => {
+      el('bAdd').disabled = false;
+      el('bMsg').textContent = '登録しました' + (r.meet ? '（Meet：' + r.meet + '）' : '') + (r.reused ? '（既存のカレンダー予定を使いました）' : '');
+      ['bName', 'bEmail', 'bPhone', 'bDate'].forEach(id => el(id).value = '');
+      load();
+    }).withFailureHandler(e => { el('bAdd').disabled = false; el('bMsg').textContent = e.message; })
+      .adminAddBooking(KEY, { name: el('bName').value, email: el('bEmail').value, phone: el('bPhone').value, iso, kind: el('bKind').value, notify: el('bNotify').checked });
+  };
+  load();
+</script>
+</body>
+</html>
