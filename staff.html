@@ -76,7 +76,7 @@
       orig = sel.map(s => new Set(s));
       if (!keepMsg) el('msg').textContent = '';
       render();
-    }).withFailureHandler(e => { el('lead').textContent = e.message; el('lead').className = 'lead err'; }).staffGet(TOKEN);
+    }).withFailureHandler(e => showError(e.message)).staffGet(TOKEN);
   }
   function render() {
     const tabs = el('tabs'); tabs.textContent = '';
@@ -137,7 +137,14 @@
       .staffSubmit(TOKEN, payload);
   };
   window.addEventListener('beforeunload', e => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
-  load();
+  function showError(msg) {
+    document.querySelectorAll('.tabs,.state,.grid,.legend,.none,.note,.bar').forEach(x => { x.style.display = 'none'; });
+    el('title').textContent = '稼働できる日のお知らせ';
+    el('lead').className = 'lead err';
+    el('lead').textContent = msg + '\nメールでお送りした「本人専用のリンク」から開いてください。わからない場合は corporate@waysgroup.info までご連絡ください。';
+    el('lead').style.whiteSpace = 'pre-wrap';
+  }
+  if (TOKEN.length !== 32) showError('このリンクは使えません。'); else load();
 </script>
 </body>
 </html>
