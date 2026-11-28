@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>株式会社WAYs 稼働できる日のお知らせ</title>
+<meta name="robots" content="noindex">
+<style>
+  :root { --main:#0b5a6b; --req:#1d6b3a; --line:#d9e2e5; --bg:#f6f8f9; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:"Hiragino Sans","Noto Sans JP",sans-serif; color:#1d2b30; background:var(--bg); }
+  .wrap { max-width:560px; margin:0 auto; padding:18px 14px 120px; }
+  h1 { font-size:19px; margin:0 0 6px; }
+  .lead { font-size:14px; line-height:1.7; color:#44555b; margin:0 0 10px; }
+  .tabs { display:flex; gap:8px; margin:10px 0 6px; }
+  .tab { flex:1; padding:10px 6px; border:1px solid var(--line); background:#fff; border-radius:10px; font-size:15px; color:#1d2b30; }
+  .tab.on { background:var(--main); color:#fff; border-color:var(--main); }
+  .tab small { display:block; font-size:11px; margin-top:2px; opacity:.85; }
+  .state { font-size:13px; color:#6b7c82; margin:0 2px 8px; min-height:18px; }
+  .grid { display:grid; grid-template-columns:repeat(7,1fr); gap:6px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px; }
+  .h { text-align:center; font-size:12px; color:#6b7c82; }
+  .h.sun { color:#b3261e; } .h.sat { color:#1a56a8; }
+  .d { aspect-ratio:1; border:1px solid var(--line); border-radius:8px; background:#fff; font-size:16px; color:#1d2b30; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0; }
+  .d small { font-size:10px; margin-top:1px; }
+  .d.on { background:var(--main); color:#fff; border-color:var(--main); }
+  .d.req { background:var(--req); color:#fff; border-color:var(--req); }
+  .d.past { opacity:.3; }
+  .legend { font-size:12px; color:#6b7c82; margin:8px 2px; line-height:1.9; }
+  .sw { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-1px; margin-right:4px; }
+  .none { display:block; width:100%; margin-top:10px; padding:11px; background:#fff; border:1px dashed #9fb4ba; border-radius:10px; font-size:14px; color:#44555b; }
+  .note { font-size:12px; color:#6b7c82; line-height:1.7; margin-top:12px; }
+  .bar { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line); padding:12px 14px calc(12px + env(safe-area-inset-bottom)); }
+  .bar .in { max-width:560px; margin:0 auto; display:flex; gap:10px; align-items:center; }
+  .count { flex:1; font-size:14px; line-height:1.4; }
+  .go { background:var(--main); color:#fff; border:0; border-radius:10px; padding:13px 22px; font-size:16px; font-weight:700; }
+  .go:disabled { background:#9fb4ba; }
+  .msg { font-size:14px; margin-top:10px; line-height:1.6; }
+  .err { color:#b3261e; } .ok { color:#1d6b3a; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="title">稼働できる日のお知らせ</h1>
+  <p class="lead" id="lead">読み込んでいます…</p>
+  <div class="tabs" id="tabs"></div>
+  <div class="state" id="state"></div>
+  <div class="grid" id="grid"></div>
+  <div class="legend">
+    <span class="sw" style="background:#0b5a6b"></span>稼働できる日（タップで選択／解除）<br>
+    <span class="sw" style="background:#1d6b3a"></span>お仕事をご依頼した日（外すと「お断り」として担当者に伝わります）
+  </div>
+  <button class="none" id="none" type="button">この月は稼働できる日がない</button>
+  <div class="msg" id="msg"></div>
+  <p class="note">・今日以前の日は変更できません。当日のご都合はメールでご連絡ください。<br>・お断りいただいても不利益はありません。</p>
+</div>
+<div class="bar"><div class="in">
+  <div class="count" id="count"></div>
+  <button class="go" id="go" disabled>送信する</button>
+</div></div>
+<script src="api.js"></script>
+<script>
+  const TOKEN = (new URLSearchParams(location.search).get('s') || '').replace(/[^0-9a-f]/g, '');
+  const el = id => document.getElementById(id);
+  const WD = ['日','月','火','水','木','金','土'];
+  let data = null, cur = 1, sel = [], orig = [], busy = false;
+  function t(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function same(a, b) { return a.size === b.size && [...a].every(x => b.has(x)); }
+  function dirty(i) { return !same(sel[i], orig[i]); }
+  function anyDirty() { return data && data.months.some((_, i) => dirty(i)); }
+  function load(keepMsg) {
+    google.script.run.withSuccessHandler(d => {
+      data = d;
+      el('title').textContent = d.name + ' さんの稼働できる日';
+      el('lead').textContent = '稼働できる日をタップして選び、「送信する」を押してください。翌月分は毎月' + d.deadline + '日ごろまでにお知らせいただけると助かります（任意）。作業時間：' + d.workTime;
+      sel = d.months.map(m => new Set(m.days.filter(x => x.status).map(x => x.date)));
+      orig = sel.map(s => new Set(s));
+      if (!keepMsg) el('msg').textContent = '';
+      render();
+    }).withFailureHandler(e => { el('lead').textContent = e.message; el('lead').className = 'lead err'; }).staffGet(TOKEN);
+  }
+  function render() {
+    const tabs = el('tabs'); tabs.textContent = '';
+    data.months.forEach((m, i) => {
+      const b = t('button', 'tab' + (i === cur ? ' on' : ''), m.label + (i === 0 ? '（今月）' : '（来月）'));
+      b.type = 'button';
+      b.appendChild(t('small', null, dirty(i) ? '● 未送信の変更あり' : (m.submittedAt ? '送信済み ' + m.submittedAt : '未送信')));
+      b.onclick = () => { cur = i; render(); };
+      tabs.appendChild(b);
+    });
+    const m = data.months[cur];
+    el('state').textContent = m.submittedAt ? '最後に送信：' + m.submittedAt : 'この月はまだ送信していません';
+    const g = el('grid'); g.textContent = '';
+    WD.forEach((w, i) => g.appendChild(t('div', 'h' + (i === 0 ? ' sun' : i === 6 ? ' sat' : ''), w)));
+    for (let i = 0; i < WD.indexOf(m.days[0].dow); i++) g.appendChild(t('div'));
+    m.days.forEach(d => {
+      const b = t('button', 'd'); b.type = 'button';
+      b.appendChild(document.createTextNode(String(d.day)));
+      const isReq = d.status === 'request';
+      if (sel[cur].has(d.date)) {
+        if (isReq) { b.classList.add('req'); b.appendChild(t('small', null, 'ご依頼')); }
+        else b.classList.add('on');
+      } else if (isReq) { b.appendChild(t('small', null, 'お断り')); }
+      if (d.past) { b.classList.add('past'); b.disabled = true; }
+      else b.onclick = () => {
+        if (busy) return;
+        if (sel[cur].has(d.date)) {
+          if (isReq && !confirm('この日はお仕事をご依頼している日です。お断りしますか？（送信すると担当者に伝わります）')) return;
+          sel[cur].delete(d.date);
+        } else sel[cur].add(d.date);
+        render();
+      };
+      g.appendChild(b);
+    });
+    const changed = data.months.filter((_, i) => dirty(i)).map(x => x.label);
+    el('count').textContent = m.label + '：' + sel[cur].size + '日 選択中' + (changed.length ? '（未送信：' + changed.join('・') + '）' : '');
+    el('go').disabled = busy || !(anyDirty() || !m.submittedAt);
+  }
+  el('none').onclick = () => {
+    const m = data.months[cur];
+    if (m.days.some(d => !d.past && d.status === 'request' && sel[cur].has(d.date)) && !confirm('ご依頼している日も含めて、すべてお断りになります。よろしいですか？')) return;
+    m.days.forEach(d => { if (!d.past) sel[cur].delete(d.date); });
+    render();
+  };
+  el('go').onclick = () => {
+    if (busy) return;
+    const payload = data.months.map((m, i) => ({ m, i })).filter(x => dirty(x.i) || (x.i === cur && !x.m.submittedAt))
+      .map(x => ({ month: x.m.month, dates: Array.from(sel[x.i]) }));
+    if (!payload.length) return;
+    busy = true; el('go').textContent = '送信中…'; render(); el('msg').textContent = '';
+    google.script.run.withSuccessHandler(r => {
+      busy = false; el('go').textContent = '送信する';
+      el('msg').className = 'msg ok';
+      el('msg').textContent = r.result.map(x => Number(x.month.split('-')[1]) + '月：' + x.count + '日').join('、') + ' を送信しました。ありがとうございます。' +
+        (r.declined.length ? '\nお断りした日（' + r.declined.join('、') + '）は担当者に伝えました。' : '');
+      load(true);
+    }).withFailureHandler(e => { busy = false; el('go').textContent = '送信する'; render(); el('msg').className = 'msg err'; el('msg').textContent = '送信できませんでした：' + e.message; })
+      .staffSubmit(TOKEN, payload);
+  };
+  window.addEventListener('beforeunload', e => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
+  load();
+</script>
+</body>
+</html>
