@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WAYs 稼働日の管理</title>
+<meta name="robots" content="noindex">
+<style>
+  body { margin:0; font-family:"Hiragino Sans","Noto Sans JP",sans-serif; color:#1d2b30; background:#f6f8f9; }
+  .wrap { max-width:980px; margin:0 auto; padding:18px 16px 40px; }
+  h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:16px; margin:24px 0 8px; }
+  .muted { color:#6b7c82; font-size:13px; line-height:1.7; }
+  .nav a { margin-right:14px; color:#0b5a6b; font-size:14px; }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0; }
+  button { border:1px solid #0b5a6b; background:#fff; color:#0b5a6b; border-radius:8px; padding:7px 12px; font-size:14px; cursor:pointer; }
+  button.on, button.main { background:#0b5a6b; color:#fff; }
+  button.main.hot { background:#c25b00; border-color:#c25b00; }
+  button:disabled { opacity:.5; cursor:default; }
+  .alert { background:#fff4e5; border:1px solid #f2c48d; border-radius:10px; padding:10px 12px; font-size:14px; line-height:1.7; margin:10px 0; }
+  .alert.red { background:#fdecea; border-color:#f3b4ae; }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid #d9e2e5; }
+  th, td { border-bottom:1px solid #e8eef0; padding:7px 8px; font-size:14px; text-align:left; vertical-align:middle; }
+  th { background:#eef3f4; font-size:13px; }
+  tr.past td { opacity:.45; }
+  tr.short td.cnt { color:#b3261e; font-weight:700; }
+  tr.we td.date { color:#1a56a8; } tr.su td.date { color:#b3261e; }
+  .chip { display:inline-block; border-radius:16px; padding:4px 10px; margin:2px 4px 2px 0; font-size:13px; cursor:pointer; border:1px solid #c9d6da; background:#f3f6f7; color:#44555b; user-select:none; }
+  .chip.conf { background:#1d6b3a; border-color:#1d6b3a; color:#fff; }
+  .chip.new { box-shadow:0 0 0 2px #f2b705; }
+  .chip.cxl { background:#fff; border-color:#c25b00; color:#c25b00; text-decoration:line-through; }
+  .chip.off { background:#b3261e; border-color:#b3261e; color:#fff; }
+  .legend .chip { cursor:default; }
+  input { font-size:14px; padding:7px 9px; border:1px solid #d9e2e5; border-radius:8px; }
+  input.need { width:56px; }
+  .staff td { font-size:13px; }
+  .link { font-size:12px; word-break:break-all; color:#44555b; }
+  #busy { position:fixed; top:10px; right:12px; background:#0b5a6b; color:#fff; font-size:13px; padding:6px 12px; border-radius:16px; display:none; }
+</style>
+</head>
+<body>
+<div id="busy">保存中…</div>
+<div class="wrap">
+  <div class="nav"><a id="toInterview" href="#">← 面談予約の管理</a></div>
+  <h1>稼働日の管理（お仕事のご依頼）</h1>
+  <p class="muted">本人が「稼働できる」と知らせてくれた日の中から、名前を押してご依頼する人を選びます。選び終わったら「ご依頼メールを送る」を押してください（変更があった人にだけ送ります）。前日18時以降に確認メールが自動で届きます。</p>
+  <div class="muted legend">
+    <span class="chip">提出のみ</span>
+    <span class="chip conf new">ご依頼（未連絡）</span>
+    <span class="chip conf">ご依頼（連絡済み）</span>
+    <span class="chip cxl">取り下げ（未連絡）</span>
+    <span class="chip off">本人からお断り（押すと了承）</span>
+  </div>
+  <div class="bar" id="months"></div>
+  <div id="alerts"></div>
+  <div class="bar"><button class="main" id="notify">ご依頼メールを送る</button><span class="muted" id="nmsg"></span></div>
+  <table><thead><tr><th style="width:120px">日付</th><th style="width:76px">必要人数</th><th style="width:70px">ご依頼</th><th>知らせてくれた人（押して切り替え）</th></tr></thead><tbody id="days"></tbody></table>
+
+  <h2>スタッフ</h2>
+  <div class="bar">
+    <input id="sname" placeholder="名前（例：笹谷 秀世）"><input id="semail" placeholder="メールアドレス" style="min-width:240px">
+    <label class="muted">日額 <input id="srate" type="number" value="14000" style="width:90px"></label><label class="muted">研修中 <input id="strain" type="number" value="12000" style="width:90px"></label>
+    <button class="main" id="add">追加する</button><span class="muted" id="amsg"></span>
+  </div>
+  <table class="staff"><thead><tr><th>名前</th><th style="width:90px">この月</th><th style="width:120px">報酬（日額）</th><th style="width:250px">契約</th><th>稼働日ページ</th></tr></thead><tbody id="staff"></tbody></table>
+  <p class="muted" id="inactive"></p>
+</div>
+<script src="api.js"></script>
+<script>
+  const KEY = (new URLSearchParams(location.search).get('k') || '').replace(/[^0-9a-f]/g, '');
+  const el = id => document.getElementById(id);
+  let month = null, pending = 0, inflight = 0;
+  el('toInterview').href = 'admin.html?k=' + KEY;
+  function t(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function call(fn, ...args) {
+    inflight++; el('busy').style.display = 'block';
+    return new Promise((res, rej) => google.script.run
+      .withSuccessHandler(r => { if (--inflight === 0) el('busy').style.display = 'none'; res(r); })
+      .withFailureHandler(e => { if (--inflight === 0) el('busy').style.display = 'none'; alert('エラー：' + e.message); rej(e); })[fn](...args));
+  }
+  async function load(m) { try { render(await call('shiftAdminGet', KEY, m || null)); } catch (e) {} }
+  function render(d) {
+    month = d.month; pending = d.pendingCount;
+    const ms = el('months'); ms.textContent = '';
+    d.months.forEach(m => { const b = t('button', m === d.month ? 'on' : '', Number(m.split('-')[1]) + '月'); b.onclick = () => { if (pending && !confirm('未連絡の変更が' + pending + '件あります。月を切り替えますか？（変更は保存されています）')) return; load(m); }; ms.appendChild(b); });
+    const al = el('alerts'); al.textContent = '';
+    const offs = []; d.days.forEach(day => day.people.forEach(p => { if (p.status === 'offreq') offs.push(day.label + ' ' + p.name); }));
+    if (offs.length) al.appendChild(t('div', 'alert red', '本人からお断りがあります：' + offs.join('、') + '　→ 赤い名前を押すと了承（その日から外れます）。必要なら他の方にご依頼してください。'));
+    const notYet = d.staff.filter(s => !s.submittedAt).map(s => s.name);
+    if (notYet.length) al.appendChild(t('div', 'alert', Number(month.split('-')[1]) + '月分をまだ知らせていない人：' + notYet.join('、')));
+    const nb = el('notify');
+    nb.textContent = pending ? 'ご依頼メールを送る（未連絡 ' + pending + '件）' : 'ご依頼メールを送る';
+    nb.className = 'main' + (pending ? ' hot' : ''); nb.disabled = !pending;
+    const tb = el('days'); tb.textContent = '';
+    d.days.forEach(day => {
+      const conf = day.people.filter(p => p.status === 'confirmed').length;
+      const tr = t('tr', (!day.past && day.need > 0 && conf < day.need && day.people.length ? 'short ' : '') + (day.past ? 'past ' : '') + (day.dow === '土' ? 'we' : day.dow === '日' ? 'su' : ''));
+      tr.appendChild(t('td', 'date', day.label));
+      const tdn = t('td'); const inp = t('input', 'need'); inp.type = 'number'; inp.min = 0; inp.max = 20; inp.value = day.need; inp.disabled = day.past;
+      inp.onchange = async () => { try { render(await call('shiftSetNeed', KEY, month, day.date, Number(inp.value))); } catch (e) {} };
+      tdn.appendChild(inp); tr.appendChild(tdn);
+      tr.appendChild(t('td', 'cnt', conf + ' / ' + day.need));
+      const tdp = t('td');
+      if (!day.people.length) tdp.appendChild(t('span', 'muted', '—'));
+      day.people.forEach(p => {
+        let cls = 'chip';
+        if (p.status === 'confirmed') cls += ' conf' + (p.notified ? '' : ' new');
+        if (p.status === 'cancelled') cls += ' cxl';
+        if (p.status === 'offreq') cls += ' off';
+        const c = t('span', cls, p.name);
+        if (!day.past) c.onclick = async () => {
+          if (p.status === 'offreq' && !confirm(p.name + ' さんの ' + day.label + ' のお断りを了承し、この日から外します。')) return;
+          try { render(await call('shiftToggle', KEY, month, p.key)); } catch (e) {}
+        };
+        tdp.appendChild(c);
+      });
+      tr.appendChild(tdp); tb.appendChild(tr);
+    });
+    const st = el('staff'); st.textContent = '';
+    d.staff.forEach(s => {
+      const tr = t('tr');
+      tr.appendChild(t('td', null, s.name + '（' + s.email + '）'));
+      tr.appendChild(t('td', null, s.submittedAt ? '提出 ' + s.submittedAt : '未提出'));
+      const tdr = t('td'); tdr.appendChild(t('div', null, s.rate ? Number(s.rate).toLocaleString() + '円／研修' + Number(s.trainRate).toLocaleString() + '円' : '未設定'));
+      const rb = t('button', null, '変更'); rb.style.fontSize = '12px'; rb.style.padding = '3px 8px';
+      rb.onclick = async () => { const r1 = prompt('日額（円）', s.rate || '14000'); if (!r1) return; const r2 = prompt('研修中の日額（円）', s.trainRate || '12000'); if (!r2) return; try { await call('shiftSetRates', KEY, s.staffId, r1, r2); load(month); } catch (e) {} };
+      tdr.appendChild(rb); tr.appendChild(tdr);
+      const tdc = t('td');
+      tdc.appendChild(t('div', null, s.ciAt ? '入力済み ' + s.ciAt : '未入力'));
+      const ob = t('button', null, '入力ページの案内'); ob.style.fontSize = '12px'; ob.style.padding = '3px 8px';
+      ob.onclick = async () => { if (!confirm(s.name + ' さんに、契約前の情報入力ページの案内メールを送ります（送り先：' + s.email + '）。')) return; try { await call('shiftSendOnboard', KEY, s.staffId); ob.textContent = '送信しました'; ob.disabled = true; } catch (e) {} };
+      const oc = t('button', null, 'リンクをコピー'); oc.style.fontSize = '12px'; oc.style.padding = '3px 8px';
+      oc.onclick = async () => { try { await navigator.clipboard.writeText(s.onboardLink); oc.textContent = 'コピーしました'; } catch (e) { prompt('このリンクをコピーしてください', s.onboardLink); } };
+      tdc.append(ob, ' ', oc);
+      if (s.ciAt) {
+        const pb = t('button', 'main', s.pdfAt ? '契約書PDFを作り直す' : '契約書PDFを作る'); pb.style.fontSize = '12px'; pb.style.padding = '3px 8px'; pb.style.marginTop = '4px';
+        pb.onclick = async () => { pb.disabled = true; pb.textContent = '作成中…'; try { const r = await call('shiftMakeContract', KEY, s.staffId); window.open(r.url, '_blank'); load(month); } catch (e) { pb.disabled = false; pb.textContent = '契約書PDFを作る'; } };
+        tdc.append(' ', pb);
+      }
+      if (s.pdfUrl) { const a = t('a', null, 'PDFを開く（' + s.pdfAt + '）'); a.href = s.pdfUrl; a.target = '_blank'; a.style.display = 'block'; a.style.fontSize = '12px'; tdc.appendChild(a); }
+      tr.appendChild(tdc);
+      const tdl = t('td', 'link'); tdl.appendChild(t('div', null, s.link));
+      const td = tdl;
+      const cp = t('button', null, 'リンクをコピー');
+      cp.onclick = async () => { try { await navigator.clipboard.writeText(s.link); cp.textContent = 'コピーしました'; } catch (e) { prompt('このリンクをコピーしてください', s.link); } };
+      const b = t('button', null, '案内メール');
+      b.onclick = async () => { if (!confirm(s.name + ' さんに、専用ページの案内メールを送ります。')) return; try { await call('shiftSendInvite', KEY, s.staffId); b.textContent = '送信しました'; b.disabled = true; } catch (e) {} };
+      const off = t('button', null, '停止');
+      off.onclick = async () => { if (!confirm(s.name + ' さんを停止します（リンクが使えなくなり、メールも届かなくなります）。')) return; try { await call('shiftSetActive', KEY, s.staffId, false); load(month); } catch (e) {} };
+      td.append(cp, ' ', b, ' ', off); tr.appendChild(td); st.appendChild(tr);
+    });
+    const ina = el('inactive'); ina.textContent = '';
+    if (d.inactive.length) {
+      ina.appendChild(document.createTextNode('停止中：'));
+      d.inactive.forEach(s => { const b = t('button', null, s.name + ' を再開'); b.style.marginRight = '6px'; b.onclick = async () => { try { await call('shiftSetActive', KEY, s.staffId, true); load(month); } catch (e) {} }; ina.appendChild(b); });
+    }
+  }
+  el('notify').onclick = async () => {
+    if (!confirm(Number(month.split('-')[1]) + '月のご依頼・取り下げを、変更があった人にメールで送ります。')) return;
+    el('notify').disabled = true;
+    try { const r = await call('shiftNotify', KEY, month); el('nmsg').textContent = r.sent + '人に送信しました'; } catch (e) {}
+    load(month);
+  };
+  el('add').onclick = async () => {
+    el('add').disabled = true;
+    try { await call('shiftAddStaff', KEY, el('sname').value, el('semail').value, el('srate').value, el('strain').value); el('amsg').textContent = '追加しました'; el('sname').value = ''; el('semail').value = ''; load(month); } catch (e) {}
+    el('add').disabled = false;
+  };
+  window.addEventListener('beforeunload', e => { if (pending) { e.preventDefault(); e.returnValue = ''; } });
+  load();
+</script>
+</body>
+</html>
