@@ -27,6 +27,10 @@
   .d.past { opacity:.3; }
   .legend { font-size:12px; color:#6b7c82; margin:8px 2px; line-height:1.9; }
   .sw { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-1px; margin-right:4px; }
+  .quick { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 0; }
+  .quick button { flex:1 1 30%; min-height:44px; background:#fff; border:1px solid #9fb4ba; border-radius:10px; font-size:13px; color:#1d2b30; padding:6px 4px; }
+  .quick button.clr { color:#b3261e; border-color:#e3a59f; }
+  .tab.dirty { box-shadow:0 0 0 3px #f2b705; }
   .none { display:block; width:100%; margin-top:10px; padding:11px; background:#fff; border:1px dashed #9fb4ba; border-radius:10px; font-size:14px; color:#44555b; }
   .note { font-size:12px; color:#6b7c82; line-height:1.7; margin-top:12px; }
   .bar { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line); padding:12px 14px calc(12px + env(safe-area-inset-bottom)); }
@@ -45,6 +49,11 @@
   <div class="tabs" id="tabs"></div>
   <div class="state" id="state"></div>
   <div class="grid" id="grid"></div>
+  <div class="quick" id="quick">
+    <button type="button" id="qWd">平日（月〜金）を<br>全部えらぶ</button>
+    <button type="button" id="qWe">土・日を<br>全部えらぶ</button>
+    <button type="button" class="clr" id="qClr">この月を<br>全部はずす</button>
+  </div>
   <div class="legend">
     <span class="sw" style="background:#0b5a6b"></span>稼働できる日（タップで選択／解除）<br>
     <span class="sw" style="background:#1d6b3a"></span>お仕事をご依頼した日（外すと「お断り」として担当者に伝わります）
@@ -61,7 +70,14 @@
   const TOKEN = (new URLSearchParams(location.search).get('s') || '').replace(/[^0-9a-f]/g, '');
   const el = id => document.getElementById(id);
   const WD = ['日','月','火','水','木','金','土'];
-  let data = null, cur = 1, sel = [], orig = [], busy = false;
+  let data = null, cur = null, sel = [], orig = [], busy = false;
+  // 日本時間の今月（端末の時計の地域に関係なく）
+  function jstMonth() { return new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 7); }
+  function rel(m) {
+    const [y1, m1] = jstMonth().split('-').map(Number), [y2, m2] = m.split('-').map(Number);
+    const n = (y2 - y1) * 12 + (m2 - m1);
+    return n === 0 ? '今月' : n === 1 ? '来月' : n === 2 ? '再来月' : n < 0 ? '先月' : n + 'か月後';
+  }
   function t(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function same(a, b) { return a.size === b.size && [...a].every(x => b.has(x)); }
   function dirty(i) { return !same(sel[i], orig[i]); }
@@ -71,6 +87,7 @@
       data = d;
       el('title').textContent = d.name + ' さんの稼働できる日';
       el('lead').textContent = '稼働できる日をタップして選び、「送信する」を押してください。翌月分は毎月' + d.deadline + '日ごろまでにお知らせください。作業時間：' + d.workTime;
+      if (cur === null) { const i = d.months.findIndex(m => m.month === jstMonth()); cur = i >= 0 ? i : 0; }
       sel = d.months.map(m => new Set(m.days.filter(x => x.status).map(x => x.date)));
       orig = sel.map(s => new Set(s));
       if (!keepMsg) el('msg').textContent = '';
@@ -80,7 +97,7 @@
   function render() {
     const tabs = el('tabs'); tabs.textContent = '';
     data.months.forEach((m, i) => {
-      const b = t('button', 'tab' + (i === cur ? ' on' : ''), m.label + (i === 0 ? '（今月）' : '（来月）'));
+      const b = t('button', 'tab' + (i === cur ? ' on' : '') + (dirty(i) ? ' dirty' : ''), m.label + '（' + rel(m.month) + '）');
       b.type = 'button';
       b.appendChild(t('small', null, dirty(i) ? '● 未送信の変更あり' : (m.submittedAt ? '送信済み ' + m.submittedAt : '未送信')));
       b.onclick = () => { cur = i; render(); };
@@ -114,6 +131,21 @@
     el('count').textContent = m.label + '：' + sel[cur].size + '日 選択中' + (changed.length ? '（未送信：' + changed.join('・') + '）' : '');
     el('go').disabled = busy || !(anyDirty() || !m.submittedAt);
   }
+  function bulk(test, on) {
+    if (!data || busy) return;
+    const m = data.months[cur];
+    const days = m.days.filter(d => !d.past && test(d));
+    if (!on) {
+      const req = days.filter(d => d.status === 'request' && sel[cur].has(d.date));
+      if (req.length && !confirm('ご依頼している日（' + req.map(d => d.day + '日').join('、') + '）もはずれ、「お断り」として担当者に伝わります。よろしいですか？')) return;
+      days.forEach(d => sel[cur].delete(d.date));
+    } else days.forEach(d => sel[cur].add(d.date));
+    render();
+    el('msg').className = 'msg'; el('msg').textContent = 'まだ送信していません。よければ下の「送信する」を押してください。';
+  }
+  el('qWd').onclick = () => bulk(d => d.dow !== '土' && d.dow !== '日', true);
+  el('qWe').onclick = () => bulk(d => d.dow === '土' || d.dow === '日', true);
+  el('qClr').onclick = () => bulk(() => true, false);
   if (el('none')) el('none').onclick = () => {
     const m = data.months[cur];
     if (m.days.some(d => !d.past && d.status === 'request' && sel[cur].has(d.date)) && !confirm('ご依頼している日も含めて、すべてお断りになります。よろしいですか？')) return;
@@ -137,7 +169,7 @@
   };
   window.addEventListener('beforeunload', e => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
   function showError(msg) {
-    document.querySelectorAll('.tabs,.state,.grid,.legend,.none,.note,.bar').forEach(x => { x.style.display = 'none'; });
+    document.querySelectorAll('.tabs,.state,.grid,.quick,.legend,.none,.note,.bar').forEach(x => { x.style.display = 'none'; });
     el('title').textContent = '稼働できる日のお知らせ';
     el('lead').className = 'lead err';
     el('lead').textContent = msg + '\nメールでお送りした「本人専用のリンク」から開いてください。わからない場合は corporate@waysgroup.info までご連絡ください。';
