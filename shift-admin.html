@@ -191,7 +191,7 @@
     for (let i = 0; i < lead; i++) cal.appendChild(t('div'));
     d.days.forEach(day => {
       const c = day.people.filter(p => p.status === 'confirmed').length;
-      const a = day.people.filter(p => p.status === 'avail' || p.status === 'confirmed').length;
+      const a = day.people.filter(p => p.status && p.status !== 'offreq').length;
       let k, ic, why;
       if (!(day.need > 0)) { k = 'n'; ic = ''; why = '必要人数 0'; }
       else if (c >= day.need) { k = 'g'; ic = '✓'; why = 'そろった'; }
@@ -272,7 +272,7 @@
     const cnt = {};
     d.days.forEach(day => day.people.forEach(p => {
       const id = p.staffId || p.name; const c = cnt[id] || (cnt[id] = { avail: 0, conf: 0 });
-      if (p.status === 'avail' || p.status === 'confirmed') c.avail++;
+      if (p.status && p.status !== 'offreq') c.avail++;
       if (p.status === 'confirmed') c.conf++;
     }));
     const st = el('staff'); st.textContent = '';
