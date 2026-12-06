@@ -139,7 +139,7 @@
     inflight++; el('busy').style.display = 'block';
     return new Promise((res, rej) => google.script.run
       .withSuccessHandler(r => { if (--inflight === 0) el('busy').style.display = 'none'; res(r); })
-      .withFailureHandler(e => { if (--inflight === 0) el('busy').style.display = 'none'; toast('保存できませんでした：' + e.message, true); rej(e); })[fn](...args));
+      .withFailureHandler(e => { if (--inflight === 0) el('busy').style.display = 'none'; toast('保存できませんでした：' + e.message, true); alert('保存できませんでした：' + e.message + '\nもう一度お試しください。'); rej(e); })[fn](...args));
   }
   async function load(m) {
     try { render(await call('shiftAdminGet', KEY, m || null)); }
@@ -152,7 +152,8 @@
     const ms = el('months'); ms.textContent = '';
     d.months.forEach(m => {
       const b = t('button', m === d.month ? 'on' : '', mLabel(m));
-      b.appendChild(t('small', null, m === now ? '今月' : m < now ? '先月' : (m === d.months[d.months.indexOf(now) + 1] ? '来月' : '再来月')));
+      const [y1, m1] = now.split('-').map(Number), [y2, m2] = m.split('-').map(Number), n = (y2 - y1) * 12 + (m2 - m1);
+      b.appendChild(t('small', null, n === 0 ? '今月' : n === 1 ? '来月' : n === 2 ? '再来月' : n < 0 ? (-n) + 'か月前' : n + 'か月後'));
       b.onclick = () => { if (m === month) return; if (pending && !confirm('未連絡の変更が' + pending + '件あります。月を切り替えますか？（変更は保存されています）')) return; showPast = false; load(m); };
       ms.appendChild(b);
     });
@@ -184,9 +185,10 @@
 
     // カレンダー（日ごとの色：依頼数と、知らせてくれた人の数で判定）
     const today0 = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-    const cal = el('cal'); cal.textContent = '';
+    const cal = el('cal'); cal.textContent = ''; cal.style.display = d.days.length ? '' : 'none';
     ['日','月','火','水','木','金','土'].forEach((w, i) => cal.appendChild(t('div', 'h' + (i === 0 ? ' sun' : i === 6 ? ' sat' : ''), w)));
-    for (let i = 0; i < ['日','月','火','水','木','金','土'].indexOf(d.days[0].dow); i++) cal.appendChild(t('div'));
+    const lead = d.days.length ? ['日','月','火','水','木','金','土'].indexOf(d.days[0].dow) : 0;
+    for (let i = 0; i < lead; i++) cal.appendChild(t('div'));
     d.days.forEach(day => {
       const c = day.people.filter(p => p.status === 'confirmed').length;
       const a = day.people.filter(p => p.status === 'avail' || p.status === 'confirmed').length;
@@ -269,15 +271,15 @@
     // スタッフごとの数
     const cnt = {};
     d.days.forEach(day => day.people.forEach(p => {
-      const c = cnt[p.name] || (cnt[p.name] = { avail: 0, conf: 0 });
-      if (p.status !== 'offreq') c.avail++;
+      const id = p.staffId || p.name; const c = cnt[id] || (cnt[id] = { avail: 0, conf: 0 });
+      if (p.status === 'avail' || p.status === 'confirmed') c.avail++;
       if (p.status === 'confirmed') c.conf++;
     }));
     const st = el('staff'); st.textContent = '';
     d.staff.forEach(s => {
       const tr = t('tr');
       const tdname = t('td'); tdname.appendChild(t('b', null, s.name)); tdname.appendChild(t('div', 'link', s.email)); tr.appendChild(tdname);
-      const c = cnt[s.name] || { avail: 0, conf: 0 };
+      const c = cnt[s.staffId] || { avail: 0, conf: 0 };
       const tdm = t('td'); tdm.setAttribute('data-h', mLabel(month));
       tdm.appendChild(t('div', null, s.submittedAt ? '送信 ' + s.submittedAt : '未送信'));
       tdm.appendChild(t('div', 'muted', '稼働できる ' + c.avail + '日・ご依頼 ' + c.conf + '日'));
