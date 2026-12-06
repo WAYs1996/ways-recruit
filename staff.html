@@ -25,6 +25,17 @@
   .d.on { background:var(--main); color:#fff; border-color:var(--main); }
   .d.req { background:var(--req); color:#fff; border-color:var(--req); }
   .d.past { opacity:.3; }
+  .d.short { background:#fde4e1; border-color:#f0aaa2; }
+  .d.full { background:#f3f6f7; }
+  .d .n { font-size:9px; line-height:1.1; opacity:.9; }
+  .d.short .n { color:#b3261e; font-weight:700; }
+  .d.on .n, .d.req .n { color:#fff; }
+  .d.on.short, .d.on.full { background:var(--main); color:#fff; border-color:var(--main); }
+  .d.req.short, .d.req.full { background:var(--req); color:#fff; border-color:var(--req); }
+  .d.on.short .n, .d.req.short .n { color:#ffd6d1; }
+  .d.on.short, .d.req.short { box-shadow:inset 0 -4px 0 #f07a6e; }
+  .sumline { font-size:13px; color:#1d2b30; background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:0 0 8px; line-height:1.7; }
+  .sumline b { color:var(--req); }
   .legend { font-size:12px; color:#6b7c82; margin:8px 2px; line-height:1.9; }
   .sw { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-1px; margin-right:4px; }
   .quick { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 0; }
@@ -48,6 +59,7 @@
   <p class="lead" id="lead">読み込んでいます…</p>
   <div class="tabs" id="tabs"></div>
   <div class="state" id="state"></div>
+  <div class="sumline" id="sumline"></div>
   <div class="grid" id="grid"></div>
   <div class="quick" id="quick">
     <button type="button" id="qWd">平日（月〜金）を<br>全部えらぶ</button>
@@ -57,6 +69,7 @@
   <div class="legend">
     <span class="sw" style="background:#0b5a6b"></span>稼働できる日（タップで選択／解除）<br>
     <span class="sw" style="background:#1d6b3a"></span>お仕事をご依頼した日（外すと「お断り」として担当者に伝わります）
+    <span id="legCnt" style="display:none"><br><span class="sw" style="background:#fde4e1;border:1px solid #f0aaa2"></span>人が足りない日（「1/2」＝稼働できる人 1人／必要 2人。あなたの選択も入れた数です）</span>
   </div>
   <div class="msg" id="msg"></div>
   <p class="note">今日以前の日は変更できません。当日のご都合はメールでご連絡ください。</p>
@@ -116,6 +129,14 @@
         if (isReq) { b.classList.add('req'); b.appendChild(t('small', null, 'ご依頼')); }
         else b.classList.add('on');
       } else if (isReq) { b.appendChild(t('small', null, 'お断り')); }
+      // 人数（サーバーが need と cnt を返すときだけ出す。cnt は送信済みの本人を含む数なので、未送信の選択で差し替える）
+      if (typeof d.cnt === 'number' && d.need > 0 && !d.past) {
+        const a = d.cnt - (orig[cur].has(d.date) ? 1 : 0) + (sel[cur].has(d.date) ? 1 : 0);
+        b.appendChild(t('small', 'n', (a < d.need ? '!' : '') + a + '/' + d.need));
+        b.classList.add(a < d.need ? 'short' : 'full');
+        b.setAttribute('aria-label', d.day + '日 稼働できる人 ' + a + '人／必要 ' + d.need + '人' + (a < d.need ? '（足りない）' : ''));
+        el('legCnt').style.display = '';
+      }
       if (d.past) { b.classList.add('past'); b.disabled = true; }
       else b.onclick = () => {
         if (busy) return;
@@ -127,6 +148,10 @@
       };
       g.appendChild(b);
     });
+    const reqDays = m.days.filter(d => d.status === 'request' && sel[cur].has(d.date)).map(d => d.day + '日');
+    el('sumline').textContent = '';
+    el('sumline').append(m.label + '：えらんだ日 ', t('b', null, String(sel[cur].size)), ' 日' + (reqDays.length ? '　うち お仕事をご依頼した日 ' : ''));
+    if (reqDays.length) el('sumline').append(t('b', null, reqDays.length + '日'), '（' + reqDays.join('・') + '）');
     const changed = data.months.filter((_, i) => dirty(i)).map(x => x.label);
     el('count').textContent = m.label + '：' + sel[cur].size + '日 選択中' + (changed.length ? '（未送信：' + changed.join('・') + '）' : '');
     el('go').disabled = busy || !(anyDirty() || !m.submittedAt);
@@ -169,7 +194,7 @@
   };
   window.addEventListener('beforeunload', e => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
   function showError(msg) {
-    document.querySelectorAll('.tabs,.state,.grid,.quick,.legend,.none,.note,.bar').forEach(x => { x.style.display = 'none'; });
+    document.querySelectorAll('.tabs,.state,.sumline,.grid,.quick,.legend,.none,.note,.bar').forEach(x => { x.style.display = 'none'; });
     el('title').textContent = '稼働できる日のお知らせ';
     el('lead').className = 'lead err';
     el('lead').textContent = msg + '\nメールでお送りした「本人専用のリンク」から開いてください。わからない場合は corporate@waysgroup.info までご連絡ください。';

@@ -59,7 +59,23 @@
   .dock .in { max-width:980px; margin:0 auto; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
   .dock .in span { flex:1; font-size:13px; color:#44555b; min-width:180px; }
   .dock button { min-height:44px; font-size:15px; font-weight:700; }
+  .cal { display:grid; grid-template-columns:repeat(7,1fr); gap:5px; background:#fff; border:1px solid #d9e2e5; border-radius:12px; padding:8px; margin:0 0 14px; }
+  .cal .h { text-align:center; font-size:12px; color:#6b7c82; } .cal .h.sun { color:#b3261e; } .cal .h.sat { color:#1a56a8; }
+  .cd { border:1px solid #d9e2e5; border-radius:8px; padding:4px 5px; min-height:64px; background:#fff; text-align:left; font-size:11px; line-height:1.45; color:#1d2b30; cursor:pointer; }
+  .cd b { font-size:14px; display:block; }
+  .cd.g { background:#e3f2e8; border-color:#a9d3b6; }
+  .cd.y { background:#fff6d6; border-color:#efd27a; }
+  .cd.r { background:#fde4e1; border-color:#f0aaa2; }
+  .cd.n { background:#f3f6f7; color:#8a989d; }
+  .cd.past { opacity:.4; }
+  .cd.today { outline:2px solid #0b5a6b; }
+  .cd .ic { float:right; font-weight:700; }
+  .cd.r .ic { color:#b3261e; } .cd.y .ic { color:#8a6400; } .cd.g .ic { color:#1d6b3a; }
+  .calleg { font-size:12px; color:#6b7c82; margin:-8px 0 12px; line-height:1.9; }
+  .calleg span { display:inline-block; border-radius:4px; padding:0 6px; margin-right:6px; border:1px solid #d9e2e5; }
+  tr.flash td { background:#fff1b8 !important; transition:background .3s; }
   @media (max-width: 700px) {
+    .cd { min-height:58px; padding:3px; font-size:10px; } .cd b { font-size:13px; }
     .days thead { display:none; }
     .days tr { display:grid; grid-template-columns:auto 1fr auto; gap:4px 8px; padding:8px; border-bottom:1px solid #e8eef0; }
     .days td { border:0; padding:2px 0; }
@@ -91,6 +107,8 @@
   <div class="bar" id="months"></div>
   <div class="sum" id="sum"></div>
   <div id="alerts"></div>
+  <div class="cal" id="cal"></div>
+  <div class="calleg"><span style="background:#fde4e1">! 足りない</span>知らせてくれた人も足りない　<span style="background:#fff6d6">△ 依頼すれば足りる</span>　<span style="background:#e3f2e8">✓ そろった</span>　日を押すと下の表のその日へ移ります</div>
   <table class="days"><thead><tr><th style="width:120px">日付</th><th style="width:84px">必要人数</th><th style="width:110px">ご依頼</th><th>知らせてくれた人（名前を押して切り替え）</th></tr></thead><tbody id="days"></tbody></table>
 
   <h2>スタッフ</h2>
@@ -164,6 +182,34 @@
     nb.className = 'main' + (pending ? ' hot' : ''); nb.disabled = !pending;
     el('nmsg').textContent = pending ? mLabel(month) + '：まだ本人に伝わっていない変更が ' + pending + '件 あります' : (sentMsg || '未連絡の変更はありません');
 
+    // カレンダー（日ごとの色：依頼数と、知らせてくれた人の数で判定）
+    const today0 = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+    const cal = el('cal'); cal.textContent = '';
+    ['日','月','火','水','木','金','土'].forEach((w, i) => cal.appendChild(t('div', 'h' + (i === 0 ? ' sun' : i === 6 ? ' sat' : ''), w)));
+    for (let i = 0; i < ['日','月','火','水','木','金','土'].indexOf(d.days[0].dow); i++) cal.appendChild(t('div'));
+    d.days.forEach(day => {
+      const c = day.people.filter(p => p.status === 'confirmed').length;
+      const a = day.people.filter(p => p.status === 'avail' || p.status === 'confirmed').length;
+      let k, ic, why;
+      if (!(day.need > 0)) { k = 'n'; ic = ''; why = '必要人数 0'; }
+      else if (c >= day.need) { k = 'g'; ic = '✓'; why = 'そろった'; }
+      else if (a >= day.need) { k = 'y'; ic = '△'; why = '依頼すれば足りる'; }
+      else { k = 'r'; ic = '!'; why = '知らせてくれた人も足りない'; }
+      const b = t('button', 'cd ' + k + (day.past ? ' past' : '') + (day.date === today0 ? ' today' : '')); b.type = 'button';
+      const top = t('b', null, String(Number(day.date.slice(8)))); if (ic) top.appendChild(t('span', 'ic', ic)); b.appendChild(top);
+      if (day.need > 0) { b.appendChild(t('div', null, '依頼 ' + c + '/' + day.need)); b.appendChild(t('div', null, '知らせ ' + a + '人')); }
+      else b.appendChild(t('div', null, '募集なし'));
+      b.title = day.label + '：' + why + '（ご依頼 ' + c + '人／必要 ' + day.need + '人／知らせてくれた人 ' + a + '人）';
+      b.setAttribute('aria-label', b.title);
+      b.onclick = () => {
+        if (day.past && !showPast) { showPast = true; render(d); }
+        const row = document.getElementById('row-' + day.date); if (!row) return;
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1600);
+      };
+      cal.appendChild(b);
+    });
+
     // 日ごとの行
     const tb = el('days'); tb.textContent = '';
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
@@ -178,6 +224,7 @@
       if (day.past && !showPast) return;
       const conf = day.people.filter(p => p.status === 'confirmed').length;
       const tr = t('tr', (day.past ? 'past ' : '') + (day.date === today ? 'today ' : '') + (day.dow === '土' ? 'we' : day.dow === '日' ? 'su' : ''));
+      tr.id = 'row-' + day.date;
       tr.appendChild(t('td', 'date', day.label + (day.date === today ? '・今日' : '')));
       const tdn = t('td'); const inp = t('input', 'need'); inp.type = 'number'; inp.min = 0; inp.max = 20; inp.value = day.need; inp.disabled = day.past;
       inp.setAttribute('aria-label', day.label + 'の必要人数');
