@@ -23,17 +23,16 @@
   .d { aspect-ratio:1; border:1px solid var(--line); border-radius:8px; background:#fff; font-size:16px; color:#1d2b30; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0; }
   .d small { font-size:10px; margin-top:1px; }
   .d.on { background:var(--main); color:#fff; border-color:var(--main); }
-  .d.req { background:var(--req); color:#fff; border-color:var(--req); }
+  .d.off { background:#eceff0; color:#8a989d; border-style:dashed; }
   .d.past { opacity:.3; }
   .d.short { background:#fde4e1; border-color:#f0aaa2; }
   .d.full { background:#f3f6f7; }
   .d .n { font-size:9px; line-height:1.1; opacity:.9; }
   .d.short .n { color:#b3261e; font-weight:700; }
-  .d.on .n, .d.req .n { color:#fff; }
+  .d.on .n { color:#fff; }
   .d.on.short, .d.on.full { background:var(--main); color:#fff; border-color:var(--main); }
-  .d.req.short, .d.req.full { background:var(--req); color:#fff; border-color:var(--req); }
-  .d.on.short .n, .d.req.short .n { color:#ffd6d1; }
-  .d.on.short, .d.req.short { box-shadow:inset 0 -4px 0 #f07a6e; }
+  .d.on.short .n { color:#ffd6d1; }
+  .d.on.short { box-shadow:inset 0 -4px 0 #f07a6e; }
   .sumline { font-size:13px; color:#1d2b30; background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:0 0 8px; line-height:1.7; }
   .sumline b { color:var(--req); }
   .legend { font-size:12px; color:#6b7c82; margin:8px 2px; line-height:1.9; }
@@ -55,7 +54,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1 id="title">稼働できる日のお知らせ</h1>
+  <h1 id="title">出勤できる日のお知らせ</h1>
   <p class="lead" id="lead">読み込んでいます…</p>
   <div class="tabs" id="tabs"></div>
   <div class="state" id="state"></div>
@@ -67,9 +66,9 @@
     <button type="button" class="clr" id="qClr">この月を<br>全部はずす</button>
   </div>
   <div class="legend">
-    <span class="sw" style="background:#0b5a6b"></span>稼働できる日（タップで選択／解除）<br>
-    <span class="sw" style="background:#1d6b3a"></span>お仕事をご依頼した日（外すと「お断り」として担当者に伝わります）
-    <span id="legCnt" style="display:none"><br><span class="sw" style="background:#fde4e1;border:1px solid #f0aaa2"></span>人が足りない日（「1/2」＝稼働できる人 1人／必要 2人。あなたの選択も入れた数です）</span>
+    <span class="sw" style="background:#0b5a6b"></span>出勤する日（タップで選択／解除。送信した日がそのまま出勤日になります）<br>
+    <span class="sw" style="background:#eceff0;border:1px dashed #9fb4ba"></span>お休み（担当者がお休みにした日）
+    <span id="legCnt" style="display:none"><br><span class="sw" style="background:#fde4e1;border:1px solid #f0aaa2"></span>人が足りない日（「1/2」＝出勤する人 1人／必要 2人。あなたの選択も入れた数です）</span>
   </div>
   <div class="msg" id="msg"></div>
   <p class="note">今日以前の日は変更できません。当日のご都合はメールでご連絡ください。</p>
@@ -98,10 +97,11 @@
   function load(keepMsg) {
     google.script.run.withSuccessHandler(d => {
       data = d;
-      el('title').textContent = d.name + ' さんの稼働できる日';
-      el('lead').textContent = '稼働できる日をタップして選び、「送信する」を押してください。翌月分は毎月' + d.deadline + '日ごろまでにお知らせください。作業時間：' + d.workTime;
+      el('title').textContent = d.name + ' さんの出勤日';
+      el('lead').textContent = '出勤できる日をタップして選び、「送信する」を押してください。送信した日が、そのまま出勤日になります（前日の夕方に確認のメールが届きます）。翌月分は毎月' + d.deadline + '日ごろまでにお知らせください。';
       if (cur === null) { const i = d.months.findIndex(m => m.month === jstMonth()); cur = i >= 0 ? i : 0; }
-      sel = d.months.map(m => new Set(m.days.filter(x => x.status).map(x => x.date)));
+      // 出勤の日（on）だけを選択中にする。お休み（off）は選べない
+      sel = d.months.map(m => new Set(m.days.filter(x => x.status && x.status !== 'off').map(x => x.date)));
       orig = sel.map(s => new Set(s));
       if (!keepMsg) el('msg').textContent = '';
       render();
@@ -124,34 +124,29 @@
     m.days.forEach(d => {
       const b = t('button', 'd'); b.type = 'button';
       b.appendChild(document.createTextNode(String(d.day)));
-      const isReq = d.status === 'request';
-      if (sel[cur].has(d.date)) {
-        if (isReq) { b.classList.add('req'); b.appendChild(t('small', null, 'ご依頼')); }
-        else b.classList.add('on');
-      } else if (isReq) { b.appendChild(t('small', null, 'お断り')); }
+      const isOff = d.status === 'off';
+      if (sel[cur].has(d.date)) b.classList.add('on');
+      else if (isOff) { b.classList.add('off'); b.appendChild(t('small', null, 'お休み')); }
       // 人数（サーバーが need と cnt を返すときだけ出す。cnt は送信済みの本人を含む数なので、未送信の選択で差し替える）
-      if (typeof d.cnt === 'number' && d.need > 0 && !d.past) {
+      if (typeof d.cnt === 'number' && d.need > 0 && !d.past && !isOff) {
         const a = d.cnt - (orig[cur].has(d.date) ? 1 : 0) + (sel[cur].has(d.date) ? 1 : 0);
         b.appendChild(t('small', 'n', (a < d.need ? '!' : '') + a + '/' + d.need));
         b.classList.add(a < d.need ? 'short' : 'full');
-        b.setAttribute('aria-label', d.day + '日 稼働できる人 ' + a + '人／必要 ' + d.need + '人' + (a < d.need ? '（足りない）' : ''));
+        b.setAttribute('aria-label', d.day + '日 出勤する人 ' + a + '人／必要 ' + d.need + '人' + (a < d.need ? '（足りない）' : ''));
         el('legCnt').style.display = '';
       }
-      if (d.past) { b.classList.add('past'); b.disabled = true; }
+      if (d.past || isOff) { if (d.past) b.classList.add('past'); b.disabled = true; if (isOff) b.setAttribute('aria-label', d.day + '日 お休み（担当者がお休みにした日）'); }
       else b.onclick = () => {
         if (busy) return;
-        if (sel[cur].has(d.date)) {
-          if (isReq && !confirm('この日はお仕事をご依頼している日です。お断りしますか？（送信すると担当者に伝わります）')) return;
-          sel[cur].delete(d.date);
-        } else sel[cur].add(d.date);
+        if (sel[cur].has(d.date)) sel[cur].delete(d.date); else sel[cur].add(d.date);
         render();
       };
       g.appendChild(b);
     });
-    const reqDays = m.days.filter(d => d.status === 'request' && sel[cur].has(d.date)).map(d => d.day + '日');
+    const offDays = m.days.filter(d => d.status === 'off').map(d => d.day + '日');
     el('sumline').textContent = '';
-    el('sumline').append(m.label + '：えらんだ日 ', t('b', null, String(sel[cur].size)), ' 日' + (reqDays.length ? '　うち お仕事をご依頼した日 ' : ''));
-    if (reqDays.length) el('sumline').append(t('b', null, reqDays.length + '日'), '（' + reqDays.join('・') + '）');
+    el('sumline').append(m.label + '：出勤日 ', t('b', null, String(sel[cur].size)), ' 日' + (dirty(cur) ? '（送信するまで決まりません）' : ''));
+    if (offDays.length) el('sumline').append('　お休みの日：' + offDays.join('・'));
     const changed = data.months.filter((_, i) => dirty(i)).map(x => x.label);
     el('count').textContent = m.label + '：' + sel[cur].size + '日 選択中' + (changed.length ? '（未送信：' + changed.join('・') + '）' : '');
     el('go').disabled = busy || !(anyDirty() || !m.submittedAt);
@@ -159,10 +154,10 @@
   function bulk(test, on) {
     if (!data || busy) return;
     const m = data.months[cur];
-    const days = m.days.filter(d => !d.past && test(d));
+    const days = m.days.filter(d => !d.past && d.status !== 'off' && test(d));
     if (!on) {
-      const req = days.filter(d => d.status === 'request' && sel[cur].has(d.date));
-      if (req.length && !confirm('ご依頼している日（' + req.map(d => d.day + '日').join('、') + '）もはずれ、「お断り」として担当者に伝わります。よろしいですか？')) return;
+      const sent = days.filter(d => orig[cur].has(d.date) && sel[cur].has(d.date));
+      if (sent.length && !confirm('送信ずみの出勤日（' + sent.map(d => d.day + '日').join('、') + '）もはずれます。送信すると担当者に伝わります。よろしいですか？')) return;
       days.forEach(d => sel[cur].delete(d.date));
     } else days.forEach(d => sel[cur].add(d.date));
     render();
@@ -173,7 +168,7 @@
   el('qClr').onclick = () => bulk(() => true, false);
   if (el('none')) el('none').onclick = () => {
     const m = data.months[cur];
-    if (m.days.some(d => !d.past && d.status === 'request' && sel[cur].has(d.date)) && !confirm('ご依頼している日も含めて、すべてお断りになります。よろしいですか？')) return;
+    if (m.days.some(d => !d.past && orig[cur].has(d.date)) && !confirm('送信ずみの出勤日も、すべてはずれます。よろしいですか？')) return;
     m.days.forEach(d => { if (!d.past) sel[cur].delete(d.date); });
     render();
   };
@@ -187,7 +182,7 @@
       busy = false; el('go').textContent = '送信する';
       el('msg').className = 'msg ok';
       el('msg').textContent = r.result.map(x => Number(x.month.split('-')[1]) + '月：' + x.count + '日').join('、') + ' を送信しました。ありがとうございます。' +
-        (r.declined.length ? '\nお断りした日（' + r.declined.join('、') + '）は担当者に伝えました。' : '');
+        ((r.removed || []).length ? '\nはずした出勤日（' + r.removed.join('、') + '）は担当者に伝えました。' : '');
       load(true);
     }).withFailureHandler(e => { busy = false; el('go').textContent = '送信する'; render(); el('msg').className = 'msg err'; el('msg').textContent = '送信できませんでした：' + e.message; })
       .staffSubmit(TOKEN, payload);
@@ -195,7 +190,7 @@
   window.addEventListener('beforeunload', e => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
   function showError(msg) {
     document.querySelectorAll('.tabs,.state,.sumline,.grid,.quick,.legend,.none,.note,.bar').forEach(x => { x.style.display = 'none'; });
-    el('title').textContent = '稼働できる日のお知らせ';
+    el('title').textContent = '出勤できる日のお知らせ';
     el('lead').className = 'lead err';
     el('lead').textContent = msg + '\nメールでお送りした「本人専用のリンク」から開いてください。わからない場合は corporate@waysgroup.info までご連絡ください。';
     el('lead').style.whiteSpace = 'pre-wrap';

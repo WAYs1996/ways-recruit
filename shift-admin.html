@@ -95,21 +95,19 @@
 <div id="toast"></div>
 <div class="wrap">
   <div class="nav"><a id="toInterview" href="#">← 面談予約の管理</a></div>
-  <h1>稼働日の管理（お仕事のご依頼）</h1>
-  <p class="muted">本人が「稼働できる」と知らせてくれた日の中から、<b>名前を押して</b>ご依頼する人を選びます。選び終わったら、画面の下の「ご依頼メールを送る」を押してください（変更があった人にだけ送ります）。前日18時以降に確認メールが自動で届きます。</p>
+  <h1>稼働日の管理（出勤日）</h1>
+  <p class="muted">本人が送信した日が、<b>そのまま出勤日</b>になります（会社からのメールはありません）。前の日の夕方に「明日はお仕事の日です」のメールが本人に自動で届きます。<br>
+  仕事がない日は、<b>名前を押すと「休み」</b>になります。<b>休みにしても本人にメールは届かないので、直接伝えてください。</b>もう一度押すと出勤に戻ります。本人が出勤日を外したときは、メールでお知らせします。</p>
   <div class="muted legend">
-    <span class="chip">提出のみ（押すとご依頼）</span>
-    <span class="chip conf new">ご依頼（未連絡）</span>
-    <span class="chip conf">ご依頼（連絡済み）</span>
-    <span class="chip cxl">取り下げ（未連絡）</span>
-    <span class="chip off">本人からお断り（押すと了承）</span>
+    <span class="chip conf">出勤（押すと休み）</span>
+    <span class="chip cxl">休み（押すと出勤に戻す）</span>
   </div>
   <div class="bar" id="months"></div>
   <div class="sum" id="sum"></div>
   <div id="alerts"></div>
   <div class="cal" id="cal"></div>
-  <div class="calleg"><span style="background:#fde4e1">! 足りない</span>知らせてくれた人も足りない　<span style="background:#fff6d6">△ 依頼すれば足りる</span>　<span style="background:#e3f2e8">✓ そろった</span>　日を押すと下の表のその日へ移ります</div>
-  <table class="days"><thead><tr><th style="width:120px">日付</th><th style="width:84px">必要人数</th><th style="width:110px">ご依頼</th><th>知らせてくれた人（名前を押して切り替え）</th></tr></thead><tbody id="days"></tbody></table>
+  <div class="calleg"><span style="background:#fde4e1">! 足りない</span>出勤する人が必要人数より少ない　<span style="background:#e3f2e8">✓ そろった</span>　日を押すと下の表のその日へ移ります</div>
+  <table class="days"><thead><tr><th style="width:120px">日付</th><th style="width:84px">必要人数</th><th style="width:110px">出勤</th><th>出勤する人（名前を押すと休み／戻す）</th></tr></thead><tbody id="days"></tbody></table>
 
   <h2>スタッフ</h2>
   <div class="bar">
@@ -120,12 +118,13 @@
   <table class="staff"><thead><tr><th>名前</th><th style="width:150px">この月</th><th style="width:120px">報酬（日額）</th><th style="width:250px">契約</th><th>稼働日ページ</th></tr></thead><tbody id="staff"></tbody></table>
   <p class="muted" id="inactive"></p>
 </div>
-<div class="dock"><div class="in"><span id="nmsg"></span><button class="main" id="notify">ご依頼メールを送る</button></div></div>
 <script src="api.js"></script>
 <script>
   const KEY = (new URLSearchParams(location.search).get('k') || '').replace(/[^0-9a-f]/g, '');
   const el = id => document.getElementById(id);
-  let month = null, pending = 0, inflight = 0, showPast = false, toastTimer = null, sentMsg = '';
+  let month = null, inflight = 0, showPast = false, toastTimer = null;
+  // 2026-12-07：出したシフト＝そのまま出勤。status は on（出勤）/ cancelled（休み）/ offreq（前の形のお断り）
+  const isOn = st => st === 'on' || st === 'avail' || st === 'confirmed';
   el('toInterview').href = 'admin.html?k=' + KEY;
   function t(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   // 日本時間の今月（端末の時計の地域に関係なく）
@@ -146,7 +145,7 @@
     catch (e) { if (m) { try { render(await call('shiftAdminGet', KEY, null)); } catch (e2) {} } }
   }
   function render(d) {
-    month = d.month; pending = d.pendingCount;
+    month = d.month;
     try { const u = new URL(location.href); u.searchParams.set('m', month); history.replaceState(null, '', u); } catch (e) {}
     const now = jstMonth();
     const ms = el('months'); ms.textContent = '';
@@ -154,54 +153,48 @@
       const b = t('button', m === d.month ? 'on' : '', mLabel(m));
       const [y1, m1] = now.split('-').map(Number), [y2, m2] = m.split('-').map(Number), n = (y2 - y1) * 12 + (m2 - m1);
       b.appendChild(t('small', null, n === 0 ? '今月' : n === 1 ? '来月' : n === 2 ? '再来月' : n < 0 ? (-n) + 'か月前' : n + 'か月後'));
-      b.onclick = () => { if (m === month) return; if (pending && !confirm('未連絡の変更が' + pending + '件あります。月を切り替えますか？（変更は保存されています）')) return; showPast = false; load(m); };
+      b.onclick = () => { if (m === month) return; showPast = false; load(m); };
       ms.appendChild(b);
     });
 
     // 月のまとめ
-    let shortDays = 0, emptyDays = 0, reqTotal = 0;
+    let shortDays = 0, emptyDays = 0, onTotal = 0, offTotal = 0;
     d.days.forEach(day => {
-      const conf = day.people.filter(p => p.status === 'confirmed').length; reqTotal += conf;
+      const on = day.people.filter(p => isOn(p.status)).length; onTotal += on;
+      offTotal += day.people.filter(p => p.status === 'cancelled').length;
       if (day.past || !(day.need > 0)) return;
-      if (!day.people.length) emptyDays++; else if (conf < day.need) shortDays++;
+      if (!on) emptyDays++; else if (on < day.need) shortDays++;
     });
     const sm = el('sum'); sm.textContent = '';
     const box = (lbl, n, unit, bad) => { const x = t('div', bad && n ? 'bad' : ''); x.append(lbl, t('b', null, String(n)), unit); sm.appendChild(x); };
     box('人が足りない日 ', shortDays, '日', true);
-    box('だれも知らせていない日 ', emptyDays, '日', true);
-    box('ご依頼 合計 ', reqTotal, '人日');
-    box('未連絡の変更 ', pending, '件', true);
+    box('出勤する人がいない日 ', emptyDays, '日', true);
+    box('出勤 合計 ', onTotal, '人日');
+    box('休み ', offTotal, '人日');
 
     const al = el('alerts'); al.textContent = '';
     const offs = []; d.days.forEach(day => day.people.forEach(p => { if (p.status === 'offreq') offs.push(day.label + ' ' + p.name); }));
-    if (offs.length) al.appendChild(t('div', 'alert red', '本人からお断りがあります：' + offs.join('、') + '　→ 赤い名前を押すと了承（その日から外れます）。必要なら他の方にご依頼してください。'));
+    if (offs.length) al.appendChild(t('div', 'alert red', '前の形の「本人からお断り」が残っています：' + offs.join('、') + '　→ 赤い名前を押すと消えます。'));
     const notYet = d.staff.filter(s => !s.submittedAt).map(s => s.name);
     if (notYet.length) al.appendChild(t('div', 'alert', mLabel(month) + '分をまだ送信していない人：' + notYet.join('、') + '（「スタッフ」欄の「案内メール」で知らせられます）'));
 
-    const nb = el('notify');
-    nb.textContent = pending ? 'ご依頼メールを送る（未連絡 ' + pending + '件）' : 'ご依頼メールを送る';
-    nb.className = 'main' + (pending ? ' hot' : ''); nb.disabled = !pending;
-    el('nmsg').textContent = pending ? mLabel(month) + '：まだ本人に伝わっていない変更が ' + pending + '件 あります' : (sentMsg || '未連絡の変更はありません');
-
-    // カレンダー（日ごとの色：依頼数と、知らせてくれた人の数で判定）
+    // カレンダー（日ごとの色：出勤する人の数と必要人数で判定）
     const today0 = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
     const cal = el('cal'); cal.textContent = ''; cal.style.display = d.days.length ? '' : 'none';
     ['日','月','火','水','木','金','土'].forEach((w, i) => cal.appendChild(t('div', 'h' + (i === 0 ? ' sun' : i === 6 ? ' sat' : ''), w)));
     const lead = d.days.length ? ['日','月','火','水','木','金','土'].indexOf(d.days[0].dow) : 0;
     for (let i = 0; i < lead; i++) cal.appendChild(t('div'));
     d.days.forEach(day => {
-      const c = day.people.filter(p => p.status === 'confirmed').length;
-      const a = day.people.filter(p => p.status && p.status !== 'offreq').length;
+      const c = day.people.filter(p => isOn(p.status)).length;
       let k, ic, why;
       if (!(day.need > 0)) { k = 'n'; ic = ''; why = '必要人数 0'; }
       else if (c >= day.need) { k = 'g'; ic = '✓'; why = 'そろった'; }
-      else if (a >= day.need) { k = 'y'; ic = '△'; why = '依頼すれば足りる'; }
-      else { k = 'r'; ic = '!'; why = '知らせてくれた人も足りない'; }
+      else { k = 'r'; ic = '!'; why = '足りない'; }
       const b = t('button', 'cd ' + k + (day.past ? ' past' : '') + (day.date === today0 ? ' today' : '')); b.type = 'button';
       const top = t('b', null, String(Number(day.date.slice(8)))); if (ic) top.appendChild(t('span', 'ic', ic)); b.appendChild(top);
-      if (day.need > 0) { b.appendChild(t('div', null, '依頼 ' + c + '/' + day.need)); b.appendChild(t('div', null, '知らせ ' + a + '人')); }
-      else b.appendChild(t('div', null, '募集なし'));
-      b.title = day.label + '：' + why + '（ご依頼 ' + c + '人／必要 ' + day.need + '人／知らせてくれた人 ' + a + '人）';
+      if (day.need > 0) b.appendChild(t('div', null, '出勤 ' + c + '/' + day.need));
+      else b.appendChild(t('div', null, (c ? '出勤 ' + c + '人' : '募集なし')));
+      b.title = day.label + '：' + why + '（出勤 ' + c + '人／必要 ' + day.need + '人）';
       b.setAttribute('aria-label', b.title);
       b.onclick = () => {
         if (day.past && !showPast) { showPast = true; render(d); }
@@ -224,7 +217,7 @@
     }
     d.days.forEach(day => {
       if (day.past && !showPast) return;
-      const conf = day.people.filter(p => p.status === 'confirmed').length;
+      const conf = day.people.filter(p => isOn(p.status)).length;
       const tr = t('tr', (day.past ? 'past ' : '') + (day.date === today ? 'today ' : '') + (day.dow === '土' ? 'we' : day.dow === '日' ? 'su' : ''));
       tr.id = 'row-' + day.date;
       tr.appendChild(t('td', 'date', day.label + (day.date === today ? '・今日' : '')));
@@ -236,30 +229,30 @@
         try { render(await call('shiftSetNeed', KEY, month, day.date, v)); toast(day.label + ' の必要人数を ' + v + '人 にしました'); } catch (e) { inp.value = day.need; }
       };
       tdn.appendChild(inp); tr.appendChild(tdn);
-      // ご依頼の状態（数字と言葉の両方で）
+      // 出勤の人数（数字と言葉の両方で）
       const tdc = t('td', 'cnt');
       let st;
       if (!(day.need > 0)) st = t('span', 'st none', conf + '人');
       else if (conf >= day.need) st = t('span', 'st ' + (conf > day.need ? 'over' : 'ok'), '✓ ' + conf + ' / ' + day.need + (conf > day.need ? ' 多い' : ' そろった'));
-      else if (!day.people.length) st = t('span', 'st none', conf + ' / ' + day.need + ' 提出なし');
+      else if (!conf) st = t('span', 'st short', '! 0 / ' + day.need + ' だれもいない');
       else st = t('span', 'st short', '! ' + conf + ' / ' + day.need + ' あと' + (day.need - conf) + '人');
       tdc.appendChild(st);
-      if (!day.past && day.need > conf && day.people.length) tdc.appendChild(t('small', null, '名前を押すとご依頼'));
       tr.appendChild(tdc);
       const tdp = t('td', 'ppl');
-      if (!day.people.length) tdp.appendChild(t('span', 'muted', day.past ? '—' : 'まだだれも知らせていません'));
+      if (!day.people.length) tdp.appendChild(t('span', 'muted', day.past ? '—' : 'まだだれも出していません'));
       day.people.forEach(p => {
         let cls = 'chip', what;
-        if (p.status === 'confirmed') { cls += ' conf' + (p.notified ? '' : ' new'); what = 'ご依頼中。押すと取り下げ'; }
-        else if (p.status === 'cancelled') { cls += ' cxl'; what = '取り下げ（未連絡）。押すと戻す'; }
-        else if (p.status === 'offreq') { cls += ' off'; what = '本人からお断り。押すと了承'; }
-        else what = '稼働できる。押すとご依頼';
+        if (isOn(p.status)) { cls += ' conf'; what = '出勤。押すと休みにする'; }
+        else if (p.status === 'cancelled') { cls += ' cxl'; what = '休み。押すと出勤に戻す'; }
+        else if (p.status === 'offreq') { cls += ' off'; what = '前の形のお断り。押すと消す'; }
+        else what = '';
         const c = t('button', cls, p.name); c.type = 'button'; c.title = what; c.setAttribute('aria-label', day.label + ' ' + p.name + '：' + what);
-        c.setAttribute('aria-pressed', p.status === 'confirmed' ? 'true' : 'false');
+        c.setAttribute('aria-pressed', isOn(p.status) ? 'true' : 'false');
         if (day.past) c.disabled = true;
         else c.onclick = async () => {
           if (inflight) return;
-          if (p.status === 'offreq' && !confirm(p.name + ' さんの ' + day.label + ' のお断りを了承し、この日から外します。')) return;
+          if (isOn(p.status) && !confirm(p.name + ' さんの ' + day.label + ' を「休み」にします。\n本人にメールは届きません。休みになったことは、直接伝えてください。')) return;
+          if (p.status === 'offreq' && !confirm(p.name + ' さんの ' + day.label + ' のお断りを消します。')) return;
           c.disabled = true;
           try { render(await call('shiftToggle', KEY, month, p.key)); } catch (e) { c.disabled = false; }
         };
@@ -271,18 +264,18 @@
     // スタッフごとの数
     const cnt = {};
     d.days.forEach(day => day.people.forEach(p => {
-      const id = p.staffId || p.name; const c = cnt[id] || (cnt[id] = { avail: 0, conf: 0 });
-      if (p.status && p.status !== 'offreq') c.avail++;
-      if (p.status === 'confirmed') c.conf++;
+      const id = p.staffId || p.name; const c = cnt[id] || (cnt[id] = { on: 0, off: 0 });
+      if (isOn(p.status)) c.on++;
+      if (p.status === 'cancelled') c.off++;
     }));
     const st = el('staff'); st.textContent = '';
     d.staff.forEach(s => {
       const tr = t('tr');
       const tdname = t('td'); tdname.appendChild(t('b', null, s.name)); tdname.appendChild(t('div', 'link', s.email)); tr.appendChild(tdname);
-      const c = cnt[s.staffId] || { avail: 0, conf: 0 };
+      const c = cnt[s.staffId] || { on: 0, off: 0 };
       const tdm = t('td'); tdm.setAttribute('data-h', mLabel(month));
       tdm.appendChild(t('div', null, s.submittedAt ? '送信 ' + s.submittedAt : '未送信'));
-      tdm.appendChild(t('div', 'muted', '稼働できる ' + c.avail + '日・ご依頼 ' + c.conf + '日'));
+      tdm.appendChild(t('div', 'muted', '出勤 ' + c.on + '日' + (c.off ? '・休み ' + c.off + '日' : '')));
       tr.appendChild(tdm);
       const tdr = t('td'); tdr.setAttribute('data-h', '報酬'); tdr.appendChild(t('div', null, s.rate ? Number(s.rate).toLocaleString() + '円／研修' + Number(s.trainRate).toLocaleString() + '円' : '未設定'));
       const rb = t('button', 'sm', '変更');
@@ -318,18 +311,11 @@
       d.inactive.forEach(s => { const b = t('button', 'sm', s.name + ' を再開'); b.style.marginRight = '6px'; b.onclick = async () => { try { await call('shiftSetActive', KEY, s.staffId, true); load(month); } catch (e) {} }; ina.appendChild(b); });
     }
   }
-  el('notify').onclick = async () => {
-    if (!confirm(mLabel(month) + 'のご依頼・取り下げを、変更があった人にメールで送ります。')) return;
-    el('notify').disabled = true;
-    try { const r = await call('shiftNotify', KEY, month); sentMsg = r.sent + '人に送信しました'; toast(sentMsg); } catch (e) {}
-    load(month);
-  };
   el('add').onclick = async () => {
     el('add').disabled = true;
     try { await call('shiftAddStaff', KEY, el('sname').value, el('semail').value, el('srate').value, el('strain').value); el('amsg').textContent = '追加しました'; el('sname').value = ''; el('semail').value = ''; load(month); } catch (e) {}
     el('add').disabled = false;
   };
-  window.addEventListener('beforeunload', e => { if (pending) { e.preventDefault(); e.returnValue = ''; } });
   // 開いたときは、URLで月の指定があればその月、なければ日本時間の今月
   load((new URLSearchParams(location.search).get('m') || '').replace(/[^0-9-]/g, '') || jstMonth());
 </script>
