@@ -67,7 +67,7 @@
     <button type="button" class="clr" id="qClr">送信前の選択を<br>はずす</button>
   </div>
   <div class="legend">
-    <span class="sw" style="background:#0b5a6b"></span>出勤する日（タップで選択。送信した日がそのまま出勤日になり、あとから外せません）<br>
+    <span class="sw" style="background:#0b5a6b"></span>出勤する日（タップで選択。送信した日がそのまま出勤日になります）<br>
     <span class="sw" style="background:#eceff0;border:1px dashed #9fb4ba"></span>お休み（担当者がお休みにした日）
     <span id="legCnt" style="display:none"><br><span class="sw" style="background:#fde4e1;border:1px solid #f0aaa2"></span>人が足りない日（「1/2」＝出勤する人 1人／必要 2人。あなたの選択も入れた数です）</span>
   </div>
@@ -99,7 +99,7 @@
     google.script.run.withSuccessHandler(d => {
       data = d;
       el('title').textContent = d.name + ' さんの出勤日';
-      el('lead').textContent = '出勤できる日をタップして選び、「送信する」を押してください。送信した日が、そのまま出勤日になります（前日の夕方に確認のメールが届きます）。送信した日は、あとからこの画面では外せません。ご都合が悪くなったときは、担当者にご連絡ください。翌月分は毎月' + d.deadline + '日ごろまでにお知らせください。';
+      el('lead').textContent = '出勤できる日をタップして選び、「送信する」を押してください。送信した日が、そのまま出勤日になります（前日の夕方に確認のメールが届きます）。翌月分は毎月' + d.deadline + '日ごろまでにお知らせください。';
       if (cur === null) { const i = d.months.findIndex(m => m.month === jstMonth()); cur = i >= 0 ? i : 0; }
       // 出勤の日（on）だけを選択中にする。お休み（off）は選べない
       sel = d.months.map(m => new Set(m.days.filter(x => x.status && x.status !== 'off').map(x => x.date)));
