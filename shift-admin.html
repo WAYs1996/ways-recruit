@@ -277,7 +277,18 @@
       // 電話（契約前の入力ページで本人が書いた番号）。押すとそのまま電話がかかる
       const tel = String(s.phone || '').replace(/[^0-9+]/g, '');
       if (tel) { const a = t('a', 'tel', '電話する ' + s.phone); a.href = 'tel:' + tel; a.setAttribute('aria-label', s.name + ' さんに電話する ' + s.phone); tdname.appendChild(a); }
-      else tdname.appendChild(t('div', 'muted', '電話：未入力（契約前の入力がまだ）'));
+      else tdname.appendChild(t('div', 'muted', '電話：未入力'));
+      // 本人が入力ページで書いた番号がないときだけ、ここで入れられる（本人が書いたら、そちらが出る）
+      if (s.phoneFrom !== 'self') {
+        const pb = t('button', 'sm', tel ? '番号を変える' : '電話番号を入れる'); pb.style.marginLeft = '6px';
+        pb.onclick = async () => {
+          const v = prompt(s.name + ' さんの電話番号（ハイフンはなくてもよい。消すときは空のまま OK）', s.phone || '');
+          if (v === null) return;
+          try { const r = await call('shiftSetPhone', KEY, s.staffId, v); toast(r.phone ? s.name + ' さんの電話番号を ' + r.phone + ' にしました' : s.name + ' さんの電話番号を消しました'); load(month); } catch (e) {}
+        };
+        tdname.appendChild(pb);
+        if (tel) tdname.appendChild(t('div', 'muted', '（管理画面で入れた番号。本人が入力ページで書くと、そちらに変わります）'));
+      }
       tr.appendChild(tdname);
       const c = cnt[s.staffId] || { on: 0, off: 0 };
       const tdm = t('td'); tdm.setAttribute('data-h', mLabel(month));
