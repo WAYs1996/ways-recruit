@@ -51,6 +51,8 @@
   input.need { width:60px; }
   .staff td { font-size:13px; }
   .link { font-size:12px; word-break:break-all; color:#44555b; }
+  a.tel { display:inline-block; margin-top:6px; padding:8px 14px; min-height:40px; border-radius:20px; background:#0b5a6b; color:#fff; font-size:14px; font-weight:700; text-decoration:none; white-space:nowrap; }
+  a.tel::before { content:"☎ "; }
   .cnt small { display:block; color:#6b7c82; font-size:11px; margin-top:2px; }
   #busy { position:fixed; top:10px; right:12px; background:#0b5a6b; color:#fff; font-size:13px; padding:6px 12px; border-radius:16px; display:none; z-index:20; }
   #toast { position:fixed; left:50%; top:14px; transform:translateX(-50%); background:#1d2b30; color:#fff; font-size:14px; padding:9px 16px; border-radius:20px; display:none; z-index:21; max-width:90vw; text-align:center; }
@@ -271,7 +273,12 @@
     const st = el('staff'); st.textContent = '';
     d.staff.forEach(s => {
       const tr = t('tr');
-      const tdname = t('td'); tdname.appendChild(t('b', null, s.name)); tdname.appendChild(t('div', 'link', s.email)); tr.appendChild(tdname);
+      const tdname = t('td'); tdname.appendChild(t('b', null, s.name)); tdname.appendChild(t('div', 'link', s.email));
+      // 電話（契約前の入力ページで本人が書いた番号）。押すとそのまま電話がかかる
+      const tel = String(s.phone || '').replace(/[^0-9+]/g, '');
+      if (tel) { const a = t('a', 'tel', '電話する ' + s.phone); a.href = 'tel:' + tel; a.setAttribute('aria-label', s.name + ' さんに電話する ' + s.phone); tdname.appendChild(a); }
+      else tdname.appendChild(t('div', 'muted', '電話：未入力（契約前の入力がまだ）'));
+      tr.appendChild(tdname);
       const c = cnt[s.staffId] || { on: 0, off: 0 };
       const tdm = t('td'); tdm.setAttribute('data-h', mLabel(month));
       tdm.appendChild(t('div', null, s.submittedAt ? '送信 ' + s.submittedAt : '未送信'));
