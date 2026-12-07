@@ -319,14 +319,17 @@
       const b = t('button', 'sm', '案内メール');
       b.onclick = async () => { if (!confirm(s.name + ' さんに、専用ページの案内メールを送ります（送り先：' + s.email + '）。')) return; try { await call('shiftSendInvite', KEY, s.staffId); b.textContent = '送信しました'; b.disabled = true; } catch (e) {} };
       const op = t('a', null, '開く'); op.href = s.link; op.target = '_blank'; op.style.marginLeft = '4px';
-      const off = t('button', 'sm', '停止');
-      off.onclick = async () => { if (!confirm(s.name + ' さんを停止します（リンクが使えなくなり、メールも届かなくなります）。')) return; try { await call('shiftSetActive', KEY, s.staffId, false); load(month); } catch (e) {} };
+      const off = t('button', 'sm', '停止（辞退など）');
+      off.onclick = async () => {
+        if (!confirm(s.name + ' さんを停止します。\n\n・今日以降の出勤日を、すべて「休み」にします（翌月以降の分も）\n・専用リンクが使えなくなり、確認のメールも届かなくなります\n・本人にお知らせのメールは届きません\n・過ぎた日（働いた日）の記録はそのまま残ります')) return;
+        try { const r = await call('shiftSetActive', KEY, s.staffId, false); alert(s.name + ' さんを停止しました。' + (r && typeof r.cancelled === 'number' ? '今日以降の出勤日 ' + r.cancelled + '日 を休みにしました。' : '')); load(month); } catch (e) {}
+      };
       td.append(cp, ' ', b, ' ', op, ' ', off); tr.appendChild(td); st.appendChild(tr);
     });
     const ina = el('inactive'); ina.textContent = '';
     if (d.inactive.length) {
       ina.appendChild(document.createTextNode('停止中：'));
-      d.inactive.forEach(s => { const b = t('button', 'sm', s.name + ' を再開'); b.style.marginRight = '6px'; b.onclick = async () => { try { await call('shiftSetActive', KEY, s.staffId, true); load(month); } catch (e) {} }; ina.appendChild(b); });
+      d.inactive.forEach(s => { const b = t('button', 'sm', s.name + ' を再開'); b.style.marginRight = '6px'; b.onclick = async () => { if (!confirm(s.name + ' さんを再開します（リンクがまた使えるようになります）。\n停止のときに休みにした日は、出勤に戻りません。必要な日は、カレンダーで名前を押して出勤に戻してください。')) return; try { await call('shiftSetActive', KEY, s.staffId, true); load(month); } catch (e) {} }; ina.appendChild(b); });
     }
   }
   el('add').onclick = async () => {
