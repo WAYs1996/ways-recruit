@@ -142,7 +142,7 @@
       if (d.past || isOff) { if (d.past) b.classList.add('past'); b.disabled = true; if (isOff) b.setAttribute('aria-label', d.day + '日 お休み（担当者がお休みにした日）'); }
       else b.onclick = () => {
         if (busy) return;
-        if (locked) { el('msg').className = 'msg err'; el('msg').textContent = d.day + '日は送信済みの出勤日なので、この画面では外せません。ご都合が悪くなったときは、担当者（corporate@waysgroup.info）にご連絡ください。'; return; }
+        if (locked) return; // 送信済みの出勤日は外せない（説明は出さない：細田さん 2026-12-07）
         if (sel[cur].has(d.date)) sel[cur].delete(d.date); else sel[cur].add(d.date);
         render();
       };
