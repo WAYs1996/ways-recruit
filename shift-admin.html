@@ -72,6 +72,11 @@
   .cd.past { opacity:.4; }
   .cd.today { outline:2px solid #0b5a6b; }
   .cd .ic { float:right; font-weight:700; }
+  .cd .nm { display:block; font-size:10px; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#1d2b30; }
+  .cd .ask { display:block; font-size:10px; color:#1a56a8; }
+  .st.sent { background:#e8eefa; color:#1a56a8; font-weight:400; margin-top:4px; }
+  button.ask { display:block; margin-top:5px; background:#b3261e; color:#fff; border-color:#b3261e; }
+  button.ask:disabled { background:#eef1f2; color:#8a989d; border-color:#d9e2e5; }
   .cd.r .ic { color:#b3261e; } .cd.y .ic { color:#8a6400; } .cd.g .ic { color:#1d6b3a; }
   .calleg { font-size:12px; color:#6b7c82; margin:-8px 0 12px; line-height:1.9; }
   .calleg span { display:inline-block; border-radius:4px; padding:0 6px; margin-right:6px; border:1px solid #d9e2e5; }
@@ -108,7 +113,7 @@
   <div class="sum" id="sum"></div>
   <div id="alerts"></div>
   <div class="cal" id="cal"></div>
-  <div class="calleg"><span style="background:#fde4e1">! 足りない</span>出勤する人が必要人数より少ない　<span style="background:#e3f2e8">✓ そろった</span>　日を押すと下の表のその日へ移ります</div>
+  <div class="calleg"><span style="background:#fde4e1">! 足りない</span>出勤する人が必要人数より少ない　<span style="background:#e3f2e8">✓ そろった</span>　名前は出勤する人　✉ 出勤のお願いを送った日　日を押すと下の表のその日へ移ります</div>
   <table class="days"><thead><tr><th style="width:120px">日付</th><th style="width:84px">必要人数</th><th style="width:110px">出勤</th><th>出勤する人（名前を押すと休み／戻す）</th></tr></thead><tbody id="days"></tbody></table>
 
   <h2>スタッフ</h2>
@@ -196,7 +201,11 @@
       const top = t('b', null, String(Number(day.date.slice(8)))); if (ic) top.appendChild(t('span', 'ic', ic)); b.appendChild(top);
       if (day.need > 0) b.appendChild(t('div', null, '出勤 ' + c + '/' + day.need));
       else b.appendChild(t('div', null, (c ? '出勤 ' + c + '人' : '募集なし')));
-      b.title = day.label + '：' + why + '（出勤 ' + c + '人／必要 ' + day.need + '人）';
+      // 2026-12-10 細田さん：押さなくても誰が出るか分かるように、出勤の人の名字を並べる
+      const ons = day.people.filter(p => isOn(p.status));
+      ons.forEach(p => b.appendChild(t('span', 'nm', String(p.name).split(/[\s　]+/)[0])));
+      if (day.askedAt) b.appendChild(t('span', 'ask', '✉済'));
+      b.title = day.label + '：' + why + '（出勤 ' + c + '人／必要 ' + day.need + '人）' + (ons.length ? '\n' + ons.map(p => p.name).join('、') : '');
       b.setAttribute('aria-label', b.title);
       b.onclick = () => {
         if (day.past && !showPast) { showPast = true; render(d); }
@@ -239,6 +248,26 @@
       else if (!conf) st = t('span', 'st short', '! 0 / ' + day.need + ' だれもいない');
       else st = t('span', 'st short', '! ' + conf + ' / ' + day.need + ' あと' + (day.need - conf) + '人');
       tdc.appendChild(st);
+      // 2026-12-10 細田さん：足りない日は、その日に何も入っていない人へ「出勤のお願い」を送る。1日1回だけ
+      if (day.askedAt) {
+        const sent = t('span', 'st sent', '✉ お願い送信済み ' + day.askedAt.slice(5) + '（' + day.askedTo.split('、').length + '人）');
+        sent.title = '送った人：' + day.askedTo; tdc.appendChild(sent);
+      } else if (day.date > today && d.months.slice(0, 2).indexOf(d.month) >= 0 && day.need > 0 && conf < day.need) {
+        // 本人が提出ページで選べるのは今月・来月の明日以降だけなので、その日だけボタンを出す
+        const has = new Set(day.people.map(p => p.staffId));
+        const cand = d.staff.filter(s => s.email && !has.has(s.staffId));
+        const ab = t('button', 'sm ask', cand.length ? '出勤のお願いを送る（' + cand.length + '人）' : 'お願いできる人がいません');
+        ab.type = 'button'; ab.disabled = !cand.length;
+        ab.onclick = async () => {
+          if (inflight || ab.disabled) return;
+          if (!confirm(day.label + ' は、あと' + (day.need - conf) + '人足りません。\n次の' + cand.length + '人に「出られる方を探しています」のメールを送ります。\n\n' + cand.map(s => '・' + s.name).join('\n') +
+            '\n\n送れるのはこの日1回だけです。送ったあとは、このボタンは押せなくなります。')) return;
+          ab.disabled = true; ab.textContent = '送っています…';
+          try { const r = await call('shiftAskHelp', KEY, month, day.date, cand.map(s => s.staffId)); render(r); toast(day.label + ' のお願いを ' + r.asked.sent + '人に送りました'); }
+          catch (e) { load(month); }
+        };
+        tdc.appendChild(ab);
+      }
       tr.appendChild(tdc);
       const tdp = t('td', 'ppl');
       if (!day.people.length) tdp.appendChild(t('span', 'muted', day.past ? '—' : 'まだだれも出していません'));
