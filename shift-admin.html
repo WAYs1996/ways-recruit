@@ -124,6 +124,10 @@
   </div>
   <table class="staff"><thead><tr><th>名前</th><th style="width:150px">この月</th><th style="width:120px">報酬（日額）</th><th style="width:250px">契約</th><th>稼働日ページ</th></tr></thead><tbody id="staff"></tbody></table>
   <p class="muted" id="inactive"></p>
+  <h2>AIオフィスとのつなぎ</h2>
+  <p class="muted">AIオフィスが、この管理画面と同じこと（シフトの変更・必要人数・出勤のお願い・スタッフの追加と停止・報酬・契約）と、各スタッフの提出ページの操作をできるようにする合言葉です。AIオフィスがした書き換えは、表の「AIオフィスの操作」シートに残ります。</p>
+  <div class="bar"><button id="aiShow">合言葉を見る</button><button class="sm" id="aiRotate">作り直す</button><button class="sm" id="aiStop">止める</button></div>
+  <div id="aiBox" style="word-break:break-all"></div>
 </div>
 <script src="api.js"></script>
 <script>
@@ -366,6 +370,20 @@
     try { await call('shiftAddStaff', KEY, el('sname').value, el('semail').value, el('srate').value, el('strain').value); el('amsg').textContent = '追加しました'; el('sname').value = ''; el('semail').value = ''; load(month); } catch (e) {}
     el('add').disabled = false;
   };
+  // AIオフィスとのつなぎ（2026-12-10）。合言葉は押したときだけ表示する
+  function showAi(r) {
+    const b = el('aiBox'); b.textContent = '';
+    if (!r || !r.key) { b.textContent = 'いまは止まっています（AIオフィスからは使えません）。'; return; }
+    [['呼び先（URL）', r.url], ['合言葉', r.key]].forEach(([l, v]) => {
+      const d = t('div'); d.style.margin = '6px 0';
+      const c = t('button', 'sm', 'コピー');
+      c.onclick = () => { try { navigator.clipboard.writeText(v).then(() => toast(l + 'をコピーしました')); } catch (e) { prompt(l, v); } };
+      d.append(t('span', 'muted', l + '：'), t('code', null, v), ' ', c); b.appendChild(d);
+    });
+  }
+  el('aiShow').onclick = async () => { try { showAi(await call('shiftAiOfficeKey', KEY, 'make')); } catch (e) {} };
+  el('aiRotate').onclick = async () => { if (!confirm('新しい合言葉にします。今の合言葉は使えなくなるので、AIオフィスにも新しい合言葉を入れ直してください。')) return; try { showAi(await call('shiftAiOfficeKey', KEY, 'rotate')); } catch (e) {} };
+  el('aiStop').onclick = async () => { if (!confirm('AIオフィスから使えないようにします（合言葉を消します）。')) return; try { showAi(await call('shiftAiOfficeKey', KEY, 'stop')); } catch (e) {} };
   // 開いたときは、URLで月の指定があればその月、なければ日本時間の今月
   load((new URLSearchParams(location.search).get('m') || '').replace(/[^0-9-]/g, '') || jstMonth());
 </script>
