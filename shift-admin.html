@@ -124,6 +124,10 @@
   </div>
   <table class="staff"><thead><tr><th>名前</th><th style="width:150px">この月</th><th style="width:120px">報酬（日額）</th><th style="width:250px">契約</th><th>稼働日ページ</th></tr></thead><tbody id="staff"></tbody></table>
   <p class="muted" id="inactive"></p>
+  <h2>交通費</h2>
+  <p class="muted">本人が提出ページで、出勤した日の交通費（1日1,000円まで）を入れます。承認はありません（入れた額がそのまま入ります）。月末で締め、前の月の分は本人が直せません。休みにした日の交通費は数えません。</p>
+  <div class="bar" id="fareMonths"></div>
+  <div id="fareBox" class="muted">読み込み中…</div>
   <h2>AIオフィスとのつなぎ</h2>
   <p class="muted">AIオフィスが、この管理画面と同じこと（シフトの変更・必要人数・出勤のお願い・スタッフの追加と停止・報酬・契約）と、各スタッフの提出ページの操作をできるようにする合言葉です。AIオフィスがした書き換えは、表の「AIオフィスの操作」シートに残ります。</p>
   <div class="bar"><button id="aiShow">合言葉を見る</button><button class="sm" id="aiRotate">作り直す</button><button class="sm" id="aiStop">止める</button></div>
@@ -151,9 +155,24 @@
       .withSuccessHandler(r => { if (--inflight === 0) el('busy').style.display = 'none'; res(r); })
       .withFailureHandler(e => { if (--inflight === 0) el('busy').style.display = 'none'; toast('保存できませんでした：' + e.message, true); alert('保存できませんでした：' + e.message + '\nもう一度お試しください。'); rej(e); })[fn](...args));
   }
+  // 2026-12-16 細田さん「読み込みが遅すぎる」：月を開くときは前に読んだ内容をすぐ出し、裏で最新を読む（最新が届くまでは押しても何もしない）。
+  // 最初に開いたあと、ほかの月も裏で読んでおくので、月の切り替えがすぐ出る
+  const CK = 'wr-admin-';
+  function cacheGet(m) { try { const j = JSON.parse(localStorage.getItem(CK + m) || 'null'); return j && j.days && j.month === m ? j : null; } catch (e) { return null; } }
+  function cacheSet(d) { try { localStorage.setItem(CK + d.month, JSON.stringify(d)); } catch (e) {} }
+  let prefetched = false;
+  function prefetch(d) {
+    if (prefetched) return; prefetched = true;
+    d.months.filter(m => m !== d.month).forEach(m => google.script.run.withSuccessHandler(x => { if (x && x.month === m) cacheSet(x); }).withFailureHandler(() => {}).shiftAdminGet(KEY, m));
+  }
   async function load(m) {
-    try { render(await call('shiftAdminGet', KEY, m || null)); }
-    catch (e) { if (m) { try { render(await call('shiftAdminGet', KEY, null)); } catch (e2) {} } }
+    const want = m || jstMonth();
+    el('busy').textContent = '読み込み中…';
+    const p = call('shiftAdminGet', KEY, m || null);
+    if (want !== month) { const c = cacheGet(want); if (c) render(c); }
+    try { const d = await p; cacheSet(d); render(d); prefetch(d); }
+    catch (e) { if (m) { try { const d = await call('shiftAdminGet', KEY, null); cacheSet(d); render(d); } catch (e2) {} } }
+    finally { el('busy').textContent = '保存中…'; }
   }
   function render(d) {
     month = d.month;
@@ -239,6 +258,7 @@
       const tdn = t('td'); const inp = t('input', 'need'); inp.type = 'number'; inp.min = 0; inp.max = 20; inp.value = day.need; inp.disabled = day.past;
       inp.setAttribute('aria-label', day.label + 'の必要人数');
       inp.onchange = async () => {
+        if (inflight) { inp.value = day.need; toast('読み込みが終わってから直してください', true); return; }
         const v = Number(inp.value);
         if (!(v >= 0 && v <= 20)) { inp.value = day.need; toast('0〜20の数で入れてください', true); return; }
         try { render(await call('shiftSetNeed', KEY, month, day.date, v)); toast(day.label + ' の必要人数を ' + v + '人 にしました'); } catch (e) { inp.value = day.need; }
@@ -283,10 +303,13 @@
         else what = '';
         const c = t('button', cls, p.name); c.type = 'button'; c.title = what; c.setAttribute('aria-label', day.label + ' ' + p.name + '：' + what);
         c.setAttribute('aria-pressed', isOn(p.status) ? 'true' : 'false');
-        if (day.past) c.disabled = true;
-        else c.onclick = async () => {
+        // 2026-12-16 細田さん：過ぎた日も出勤⇄休みを直せるように（来なかった日を休みにする・出た日を出勤に戻す）
+        c.onclick = async () => {
           if (inflight) return;
-          if (isOn(p.status) && !confirm(p.name + ' さんの ' + day.label + ' を「休み」にします。\n本人にメールは届きません。休みになったことは、直接伝えてください。')) return;
+          if (day.past) {
+            if (isOn(p.status) && !confirm('過ぎた日です。' + p.name + ' さんの ' + day.label + ' を「休み」（出勤しなかった日）にします。\n支払の日数から外れます。本人にメールは届きません。')) return;
+            if (p.status === 'cancelled' && !confirm('過ぎた日です。' + p.name + ' さんの ' + day.label + ' を「出勤」に戻します。\n支払の日数に入ります。本人にメールは届きません。')) return;
+          } else if (isOn(p.status) && !confirm(p.name + ' さんの ' + day.label + ' を「休み」にします。\n本人にメールは届きません。休みになったことは、直接伝えてください。')) return;
           if (p.status === 'offreq' && !confirm(p.name + ' さんの ' + day.label + ' のお断りを消します。')) return;
           c.disabled = true;
           try { render(await call('shiftToggle', KEY, month, p.key)); } catch (e) { c.disabled = false; }
@@ -370,6 +393,22 @@
     try { await call('shiftAddStaff', KEY, el('sname').value, el('semail').value, el('srate').value, el('strain').value); el('amsg').textContent = '追加しました'; el('sname').value = ''; el('semail').value = ''; load(month); } catch (e) {}
     el('add').disabled = false;
   };
+  // 交通費（2026-12-16）：今月・先月の人ごとの合計と日ごとの額
+  async function loadFare(m) {
+    try {
+      const f = await call('shiftFareList', KEY, m || null);
+      const bar = el('fareMonths'); bar.textContent = '';
+      f.months.forEach(x => { const b = t('button', x === f.month ? 'on' : '', mLabel(x) + (x === f.months[0] ? '（今月）' : '（先月・締め済み）')); b.onclick = () => loadFare(x); bar.appendChild(b); });
+      const box = el('fareBox'); box.textContent = '';
+      if (!f.people.length) { box.textContent = mLabel(f.month) + 'の交通費はまだありません。'; return; }
+      box.appendChild(t('div', null, mLabel(f.month) + ' 合計 ' + f.total.toLocaleString() + '円'));
+      f.people.forEach(p => {
+        const d = t('details'); const sm = t('summary', null, p.name + '：' + p.days + '日 ' + p.total.toLocaleString() + '円');
+        d.appendChild(sm); p.list.forEach(x => d.appendChild(t('div', null, '　' + x.label + ' ' + x.amount.toLocaleString() + '円' + (x.route ? '（' + x.route + '）' : ''))));
+        box.appendChild(d);
+      });
+    } catch (e) { el('fareBox').textContent = '交通費を読めませんでした'; }
+  }
   // AIオフィスとのつなぎ（2026-12-10）。合言葉は押したときだけ表示する
   function showAi(r) {
     const b = el('aiBox'); b.textContent = '';
@@ -386,6 +425,7 @@
   el('aiStop').onclick = async () => { if (!confirm('AIオフィスから使えないようにします（合言葉を消します）。')) return; try { showAi(await call('shiftAiOfficeKey', KEY, 'stop')); } catch (e) {} };
   // 開いたときは、URLで月の指定があればその月、なければ日本時間の今月
   load((new URLSearchParams(location.search).get('m') || '').replace(/[^0-9-]/g, '') || jstMonth());
+  loadFare(null);
 </script>
 </body>
 </html>
