@@ -125,7 +125,7 @@
   <table class="staff"><thead><tr><th>名前</th><th style="width:150px">この月</th><th style="width:120px">報酬（日額）</th><th style="width:250px">契約</th><th>稼働日ページ</th></tr></thead><tbody id="staff"></tbody></table>
   <p class="muted" id="inactive"></p>
   <h2>交通費</h2>
-  <p class="muted">本人が提出ページで、出勤した日の交通費（1日1,000円まで）を入れます。承認はありません（入れた額がそのまま入ります）。月末で締め、前の月の分は本人が直せません。休みにした日の交通費は数えません。</p>
+  <p class="muted">本人が提出ページで、出勤した日の交通費（1日1,000円まで・区間つき）を入れます。承認はありません。月末で締め、前の月の分は本人が直せません。休みにした日の交通費は数えません。月に1回以上、ICカードの利用履歴の写真（前の月の分は翌月5日まで）が要ります。<b>写真のない月の交通費は支払に入りません</b>（⚠）。</p>
   <div class="bar" id="fareMonths"></div>
   <div id="fareBox" class="muted">読み込み中…</div>
   <h2>AIオフィスとのつなぎ</h2>
@@ -403,8 +403,11 @@
       if (!f.people.length) { box.textContent = mLabel(f.month) + 'の交通費はまだありません。'; return; }
       box.appendChild(t('div', null, mLabel(f.month) + ' 合計 ' + f.total.toLocaleString() + '円'));
       f.people.forEach(p => {
-        const d = t('details'); const sm = t('summary', null, p.name + '：' + p.days + '日 ' + p.total.toLocaleString() + '円');
-        d.appendChild(sm); p.list.forEach(x => d.appendChild(t('div', null, '　' + x.label + ' ' + x.amount.toLocaleString() + '円' + (x.route ? '（' + x.route + '）' : ''))));
+        const d = t('details'); const sm = t('summary', null, p.name + '：' + p.days + '日 ' + p.total.toLocaleString() + '円　');
+        if (p.proof) sm.appendChild(t('span', 'muted', '写真 ' + p.photos.length + '枚')); else { const w = t('b', null, '⚠ 写真なし（支払に入りません）'); w.style.color = '#b3261e'; sm.appendChild(w); }
+        d.appendChild(sm);
+        (p.photos || []).forEach((x, i) => { const a = t('a', null, '　写真' + (i + 1) + '（' + x.at + '）'); a.href = x.url; a.target = '_blank'; a.rel = 'noopener'; d.appendChild(t('div')).appendChild(a); });
+        p.list.forEach(x => d.appendChild(t('div', null, '　' + x.label + ' ' + x.amount.toLocaleString() + '円' + (x.route ? '（' + x.route + '）' : ''))));
         box.appendChild(d);
       });
     } catch (e) { el('fareBox').textContent = '交通費を読めませんでした'; }
