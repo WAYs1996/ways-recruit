@@ -125,7 +125,7 @@
   <table class="staff"><thead><tr><th>名前</th><th style="width:150px">この月</th><th style="width:120px">報酬（日額）</th><th style="width:250px">契約</th><th>稼働日ページ</th></tr></thead><tbody id="staff"></tbody></table>
   <p class="muted" id="inactive"></p>
   <h2>交通費</h2>
-  <p class="muted">本人が提出ページで、出勤した日の交通費（1日1,000円まで・区間つき）を入れます。承認はありません。月末で締め、前の月の分は本人が直せません。休みにした日の交通費は数えません。本人がICカードの利用履歴の写真を送り、写真ごとに何日の分かを付けます（前の月の分は翌月5日まで）。<b>写真の付いていない日の交通費は支払に入りません</b>。写真の文字は自動で読み取り、日付と金額が入力と合うかを確かめます（合わなければ ⚠。支払は止めないので、写真を見て決めてください）。</p>
+  <p class="muted">本人が提出ページで、出勤した日の交通費（1日1,000円まで・区間つき）を入れます。承認はありません。月末で締め、前の月の分は本人が直せません。休みにした日の交通費は数えません。本人が先に「いつもの経路」（駅・バス・時間帯・1日の運賃）を登録し、細田さんが承認します。金額は本人が日ごとに入れます。ICカードの利用履歴の写真は自動で読み取り、写っている日に付けます（前の月の分は翌月5日まで）。<b>払うのは、①経路が承認済み・写真の日付と金額が入力と一致・いつもと違わない日と、②細田さんが「OK」を押した日だけ</b>です。写真なし・合わない・読めない・証拠なし・いつもと違う日は、下で OK か差し戻しを押してください。</p>
   <div class="bar" id="fareMonths"></div>
   <div id="fareBox" class="muted">読み込み中…</div>
   <h2>AIオフィスとのつなぎ</h2>
@@ -394,31 +394,53 @@
     el('add').disabled = false;
   };
   // 交通費（2026-12-16）：今月・先月の人ごとの合計と日ごとの額
-  async function loadFare(m) {
-    try {
-      const f = await call('shiftFareList', KEY, m || null);
-      const bar = el('fareMonths'); bar.textContent = '';
-      f.months.forEach(x => { const b = t('button', x === f.month ? 'on' : '', mLabel(x) + (x === f.months[0] ? '（今月）' : '（先月・締め済み）')); b.onclick = () => loadFare(x); bar.appendChild(b); });
-      const box = el('fareBox'); box.textContent = '';
-      if (!f.people.length) { box.textContent = mLabel(f.month) + 'の交通費はまだありません。'; return; }
-      box.appendChild(t('div', null, mLabel(f.month) + ' 合計 ' + f.total.toLocaleString() + '円'));
-      f.people.forEach(p => {
-        const d = t('details'); const sm = t('summary', null, p.name + '：' + p.days + '日 ' + p.total.toLocaleString() + '円 → 支払に入る ' + (p.proofTotal || 0).toLocaleString() + '円　');
-        const red = x => { const w = t('b', null, x); w.style.color = '#b3261e'; return w; };
-        if (p.missing && p.missing.length) sm.appendChild(red('⚠ 写真なし ' + p.missing.length + '日　'));
-        if (p.warn) sm.appendChild(red('⚠ 写真と合わない ' + p.warn + '日'));
-        if (!(p.missing && p.missing.length) && !p.warn) sm.appendChild(t('span', 'muted', '写真 ' + p.photos.length + '枚・すべて確認'));
-        d.appendChild(sm);
-        (p.photos || []).forEach((x, i) => { const a = t('a', null, '　写真' + (i + 1) + '（' + x.at + '・' + (x.dates && x.dates.length ? x.dates.map(z => Number(z.slice(5, 7)) + '/' + Number(z.slice(8))).join('・') : '日の指定なし') + '）'); a.href = x.url; a.target = '_blank'; a.rel = 'noopener'; d.appendChild(t('div')).appendChild(a); });
-        p.list.forEach(x => {
-          const row = t('div', null, '　' + x.label + ' ' + x.amount.toLocaleString() + '円' + (x.route ? '（' + x.route + '）' : '') + '　');
-          if (!x.proof) row.appendChild(red('写真なし（支払に入らない）'));
-          else if (x.check) { const ok = x.check.st === 'ok', wait = x.check.st === 'wait'; const c = ok || wait ? t('span', 'muted', (ok ? '✓ ' : '') + x.check.text) : red('⚠ ' + x.check.text); row.appendChild(c); }
-          d.appendChild(row);
-        });
-        box.appendChild(d);
+  // 交通費（2026-12-16〜17）：払うのは「OK を押した日」と「経路が承認済み・写真と一致・いつもと違わない日」だけ。ほかは OK／差し戻しを押す
+  let fareMonth = null;
+  function renderFareList(f) {
+    fareMonth = f.month;
+    const bar = el('fareMonths'); bar.textContent = '';
+    f.months.forEach(x => { const b = t('button', x === f.month ? 'on' : '', mLabel(x) + (x === f.months[0] ? '（今月）' : '（先月・締め済み）')); b.onclick = () => loadFare(x); bar.appendChild(b); });
+    const box = el('fareBox'); box.textContent = '';
+    if (!f.people.length) { box.textContent = mLabel(f.month) + 'の交通費はまだありません。'; return; }
+    box.appendChild(t('div', null, mLabel(f.month) + '　入力 ' + f.total.toLocaleString() + '円 → 払う ' + (f.payTotal || 0).toLocaleString() + '円'));
+    const red = x => { const w = t('b', null, x); w.style.color = '#b3261e'; return w; };
+    f.people.forEach(p => {
+      const d = t('details'); d.open = p.needReview > 0 || (p.base && !p.base.approved);
+      const sm = t('summary', null, p.name + '：' + p.days + '日 入力 ' + p.total.toLocaleString() + '円 → 払う ' + (p.payTotal || 0).toLocaleString() + '円　');
+      if (p.base && !p.base.approved) sm.appendChild(red('⚠ 経路の承認待ち　'));
+      if (p.needReview) sm.appendChild(red('⚠ 確認が要る日 ' + p.needReview + '日　'));
+      if (p.missing && p.missing.length) sm.appendChild(red('写真なし ' + p.missing.length + '日'));
+      d.appendChild(sm);
+      // いつもの経路と承認
+      const bl = t('div', null, '　いつもの経路：' + (p.base ? p.base.route + '　1日 ' + Number(p.base.fare).toLocaleString() + '円' + (p.base.goTime ? '　行き ' + p.base.goTime : '') + (p.base.backTime ? '　帰り ' + p.base.backTime : '') + '（' + p.base.updatedAt + ' 登録）' : 'まだ登録していません') + '　');
+      if (p.base && p.base.approved) bl.appendChild(t('span', 'muted', '✓ 承認済み（' + p.base.approvedAt + '）'));
+      else if (p.base) { const b = t('button', 'sm', 'この経路を承認する'); b.onclick = async () => { if (!confirm(p.name + ' さんのいつもの経路「' + p.base.route + '・1日 ' + p.base.fare + '円」を承認します。\n承認すると、写真と合った日は自動で払う対象になります。')) return; try { renderFareList(await call('shiftFareBaseApprove', KEY, p.staffId, p.base.key, fareMonth)); toast('承認しました'); } catch (e) {} }; bl.appendChild(b); }
+      d.appendChild(bl);
+      (p.photos || []).forEach((x, i) => { const a = t('a', null, '　写真' + (i + 1) + '（' + x.at + '・' + (x.dates && x.dates.length ? x.dates.map(z => Number(z.slice(5, 7)) + '/' + Number(z.slice(8))).join('・') : '日の指定なし') + '）'); a.href = x.url; a.target = '_blank'; a.rel = 'noopener'; d.appendChild(t('div')).appendChild(a); });
+      p.list.forEach(x => {
+        const row = t('div'); row.style.padding = '6px 0'; row.style.borderTop = '1px solid #eef2f3';
+        row.appendChild(t('div', null, x.label + '　' + x.amount.toLocaleString() + '円　' + (x.route || '') + (x.differs && x.differs.length ? '　［いつもと違う：' + x.differs.join('・') + '］' : '') + (x.memo ? '　理由：' + x.memo : '') + (x.noProof ? '　［証拠なし］' : '')));
+        const info = t('div');
+        if (x.proof && x.check) info.appendChild(x.check.st === 'ok' ? t('span', 'muted', '✓ ' + x.check.text + '　') : x.check.st === 'wait' ? t('span', 'muted', x.check.text + '　') : red('⚠ ' + x.check.text + '　'));
+        const st = x.pay || {};
+        info.appendChild(st.pay > 0 ? t('b', null, '→ 払う ' + st.pay.toLocaleString() + '円（' + st.text + '）') : red('→ 払わない（' + (st.text || '') + '）'));
+        row.appendChild(info);
+        if (st.st !== 'auto' || x.review) {
+          const act = t('div'); act.style.marginTop = '4px';
+          const go = async (dec) => { let note = ''; if (dec === '差し戻し') { note = prompt(x.label + ' を差し戻します。理由（本人には届きません。メモ用）', '') ; if (note === null) return; }
+            try { renderFareList(await call('shiftFareReview', KEY, fareMonth, p.staffId, x.date, dec, note || '')); toast(x.label + '：' + (dec || '取り消し')); } catch (e) {} };
+          if (!x.review || x.review.decision !== 'OK') { const b = t('button', 'sm', 'OK（払う）'); b.onclick = () => go('OK'); act.appendChild(b); }
+          if (!x.review || x.review.decision !== '差し戻し') { const b = t('button', 'sm', '差し戻し'); b.style.marginLeft = '6px'; b.onclick = () => go('差し戻し'); act.appendChild(b); }
+          if (x.review) { const b = t('button', 'sm', '決めたのを取り消す'); b.style.marginLeft = '6px'; b.onclick = () => go(''); act.appendChild(b); act.appendChild(t('span', 'muted', '　' + x.review.decision + '（' + x.review.at + (x.review.note ? '・' + x.review.note : '') + '）')); }
+          row.appendChild(act);
+        }
+        d.appendChild(row);
       });
-    } catch (e) { el('fareBox').textContent = '交通費を読めませんでした'; }
+      box.appendChild(d);
+    });
+  }
+  async function loadFare(m) {
+    try { renderFareList(await call('shiftFareList', KEY, m || null)); } catch (e) { el('fareBox').textContent = '交通費を読めませんでした'; }
   }
   // AIオフィスとのつなぎ（2026-12-10）。合言葉は押したときだけ表示する
   function showAi(r) {

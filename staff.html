@@ -55,7 +55,11 @@
   .fare { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; margin:4px 0 14px; display:none; }
   .fare h2 { font-size:16px; margin:0 0 4px; }
   .fare .sub { font-size:12px; color:#6b7c82; margin:0 0 8px; line-height:1.6; }
-  .fare .row { display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid #eef2f3; font-size:14px; }
+  .fare .row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:8px 0; border-top:1px solid #eef2f3; font-size:14px; }
+  .fare .row .usual, .fare .row .alt { min-height:36px; border-radius:8px; border:1px solid #9fb4ba; background:#fff; font-size:12px; padding:0 8px; }
+  .fare .row .more { flex-basis:100%; display:grid; gap:6px; padding:6px 0 0; }
+  .fare .row .more input[type=text] { width:100%; font-size:16px; padding:7px; border:1px solid #9fb4ba; border-radius:8px; }
+  .fare .row .more label { font-size:13px; display:flex; gap:6px; align-items:center; }
   .fare .row .dl { flex:1; }
   .fare .row.today .dl { font-weight:700; color:var(--main); }
   .fare input.amt { width:96px; font-size:16px; padding:8px; border:1px solid #9fb4ba; border-radius:8px; text-align:right; }
@@ -81,6 +85,11 @@
   .fare .chips input { width:18px; height:18px; }
   .fare .ph button { min-height:40px; border-radius:8px; border:1px solid #9fb4ba; background:#fff; font-size:13px; padding:0 12px; }
   .fare .ph button.ok { background:var(--main); color:#fff; border:0; font-weight:700; }
+  .fare .base { background:#f3f8f9; border-radius:10px; padding:10px; margin:6px 0 10px; font-size:14px; line-height:1.6; }
+  .fare .base .g { display:grid; grid-template-columns:7.5em minmax(0,1fr); gap:6px 8px; align-items:center; margin-top:6px; }
+  .fare .base input, .fare .base select { width:100%; font-size:16px; padding:8px; border:1px solid #9fb4ba; border-radius:8px; }
+  .fare .base button { min-height:42px; border-radius:10px; font-size:14px; padding:0 14px; border:1px solid #9fb4ba; background:#fff; }
+  .fare .base button.ok { background:var(--main); color:#fff; border:0; font-weight:700; }
 </style>
 </head>
 <body>
@@ -90,13 +99,16 @@
   <div class="fare" id="fare">
     <h2 id="fareTitle">交通費</h2>
     <p class="sub">出勤した日の交通費（実費・1日1,000円まで）を入れて「交通費を送る」を押してください。毎日でも、まとめてでも大丈夫です。月末で締めます（前の月の分はあとから入れられません）。</p>
-    <input class="route" id="fareRoute" maxlength="60" placeholder="区間（例：渋谷→池尻大橋 往復）">
+    <div class="base" id="fareBase"></div>
+    <div id="fareMain">
     <div id="fareRows"></div>
     <div class="tot" id="fareTot"></div>
-    <div class="btns"><button type="button" class="fill" id="fareFill">未入力の日を<br>同じ金額でうめる</button><button type="button" class="send" id="fareSend" disabled>交通費を送る</button></div>
+    <div class="btns"><button type="button" class="send" id="fareSend" disabled>交通費を送る</button></div>
     <div class="msg" id="fareMsg"></div>
+    </div>
     <div class="photo">
-      <div><b>ICカードの利用履歴の写真</b>（月に1回以上。モバイルSuica・PASMO の履歴画面のスクリーンショットか、駅の券売機で印字した履歴の写真）</div>
+      <div><b>ICカードの利用履歴の写真</b>（モバイルSuica・PASMO の履歴画面のスクリーンショットか、駅の券売機で印字した履歴の写真）</div>
+      <div class="muted" style="font-size:12px;line-height:1.7;margin-top:4px">撮り方：<b>日付・駅・金額</b>がはっきり読めるように。1枚に何日分写っていても大丈夫です。暗い・ななめ・切れている写真は読めません。送ると自動で読み取り、写っている日に付けます。</div>
       <div id="photoState" style="margin-top:4px"></div>
       <div id="photoMonthBox" style="margin-top:6px;display:none">どの月の分？ <select id="photoMonth"></select></div>
       <label class="pick" for="photoFile" id="photoPick">写真を選んで送る（何枚でもまとめて選べます）</label><input type="file" id="photoFile" accept="image/*" multiple>
@@ -169,17 +181,24 @@
   let fare = null, fareBusy = false;
   function fareInputs() { return Array.from(document.querySelectorAll('#fareRows input.amt')); }
   function fareNum(v) { v = String(v || '').replace(/[,，円\s]/g, '').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)); return v === '' ? 0 : Number(v); }
-  function fareChanged() { return fareInputs().filter(i => fareNum(i.value) !== fareNum(i.dataset.orig)); }
+  // 日ごとの行の今の値（金額・区間・理由・証拠なし）
+  function rowVal(i) { const r = i.closest('.row'); return { date: i.dataset.date, amount: fareNum(i.value), route: (r.querySelector('.rt') || {}).value || (fare.base ? fare.base.route : ''),
+    memo: ((r.querySelector('.mm') || {}).value || '').trim(), noProof: !!(r.querySelector('.np') || {}).checked }; }
+  function rowOrig(i) { return JSON.parse(i.dataset.o); }
+  function fareChanged() { return fareInputs().filter(i => { const v = rowVal(i), o = rowOrig(i); return v.amount !== o.amount || (v.amount > 0 && (v.route !== o.route || v.memo !== o.memo || v.noProof !== o.noProof)); }); }
+  function needMemo(v) { return v.amount > 0 && fare.base && (v.noProof || v.amount !== fare.base.fare || v.route !== fare.base.route) && !v.memo; }
   function fareUpdate() {
-    let tot = 0, bad = false;
-    fareInputs().forEach(i => { const n = fareNum(i.value); i.classList.toggle('chg', n !== fareNum(i.dataset.orig)); if (!(Number.isInteger(n) && n >= 0 && n <= fare.max)) bad = true; else tot += n; });
-    const noRoute = tot > 0 && !el('fareRoute').value.trim();
-    el('fareTot').textContent = fare.label + 'の交通費：合計 ' + tot.toLocaleString() + '円' + (bad ? '（1日 ' + fare.max.toLocaleString() + '円までの数字で入れてください）' : noRoute ? '（区間を入れてください）' : '');
-    el('fareSend').disabled = fareBusy || stale || bad || noRoute || !(fareChanged().length || el('fareRoute').value.trim() !== (el('fareRoute').dataset.orig || ''));
+    let tot = 0, bad = false, memo = false;
+    fareInputs().forEach(i => { const v = rowVal(i); i.classList.toggle('chg', fareChanged().indexOf(i) >= 0);
+      if (!(Number.isInteger(v.amount) && v.amount >= 0 && v.amount <= fare.max)) bad = true; else tot += v.amount;
+      const r = i.closest('.row'), m = r.querySelector('.more');
+      if (v.amount > 0 && fare.base && (v.noProof || v.amount !== fare.base.fare || v.route !== fare.base.route)) { m.style.display = ''; if (!v.memo) memo = true; } });
+    el('fareTot').textContent = fare.label + 'の交通費：合計 ' + tot.toLocaleString() + '円' + (bad ? '（1日 ' + fare.max.toLocaleString() + '円までの数字で入れてください）' : memo ? '（いつもと違う日は、理由を一言書いてください）' : '');
+    el('fareSend').disabled = fareBusy || stale || bad || memo || !fareChanged().length;
   }
   function renderFare(f) {
     fare = f;
-    if (!f || !f.days || !f.days.length) { el('fare').style.display = 'none'; return; } // 今月まだ出勤がなければ出さない
+    if (!f || (!(f.days || []).length && f.base)) { el('fare').style.display = 'none'; return; } // 今月まだ出勤がなく、経路も登録済みなら出さない（経路がまだなら、登録だけ出す）
     el('fare').style.display = 'block';
     el('fareTitle').textContent = f.label + 'の交通費';
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
@@ -188,16 +207,66 @@
     f.days.slice().reverse().forEach(d => {
       const r = t('div', 'row' + (d.date === today ? ' today' : ''));
       r.appendChild(t('span', 'dl', d.label + (d.date === today ? '・今日' : '')));
-      const i = t('input', 'amt'); i.inputMode = 'numeric'; i.placeholder = '0'; i.value = d.amount === '' ? '' : String(d.amount); i.dataset.orig = i.value; i.dataset.date = d.date;
+      const i = t('input', 'amt'); i.inputMode = 'numeric'; i.placeholder = '0'; i.value = d.amount === '' ? '' : String(d.amount); i.dataset.date = d.date;
+      const bRoute = f.base ? f.base.route : '';
+      i.dataset.o = JSON.stringify({ date: d.date, amount: Number(d.amount) || 0, route: d.route ? String(d.route).replace(/^'/, '') : bRoute, memo: String(d.memo || '').replace(/^'/, ''), noProof: !!d.noProof });
       i.setAttribute('aria-label', d.label + 'の交通費（円）'); i.oninput = fareUpdate; i.readOnly = stale;
       r.append(i, t('span', null, '円'));
-      if (d.amount !== '' && Number(d.amount) > 0) r.appendChild(t('span', 'pf' + (d.proof ? '' : ' no'), d.proof ? '📷あり' : '写真なし'));
+      // その日だけ「いつもどおり」（まとめてうめるボタンはなし：2026-12-17 細田さん）
+      if (f.base) { const u = t('button', 'usual', 'いつもどおり'); u.type = 'button'; u.onclick = () => { if (stale) return; i.value = String(f.base.fare); const rt = r.querySelector('.rt'); if (rt) rt.value = f.base.route; fareUpdate(); }; r.appendChild(u); }
+      if (d.amount !== '' && Number(d.amount) > 0) r.appendChild(t('span', 'pf' + (d.proof ? '' : ' no'), d.noProof ? '証拠なし（確認待ち）' : d.proof ? '📷あり' : '写真なし'));
+      // いつもと違う日・証拠なしの日：区間・理由・証拠なし
+      const o = JSON.parse(i.dataset.o), more = t('div', 'more');
+      const rt = t('input', 'rt'); rt.type = 'text'; rt.maxLength = 60; rt.value = o.route; rt.placeholder = '区間（例：渋谷→三軒茶屋 バス 往復）'; rt.oninput = fareUpdate;
+      const mm = t('input', 'mm'); mm.type = 'text'; mm.maxLength = 100; mm.value = o.memo; mm.placeholder = 'いつもと違う理由（例：病院に寄った・バスが運休）'; mm.oninput = fareUpdate;
+      const nl = t('label'), np = document.createElement('input'); np.type = 'checkbox'; np.className = 'np'; np.checked = o.noProof; np.onchange = fareUpdate;
+      nl.append(np, '証拠がない（現金でバスに乗ったなど。いつもの運賃まで・確認のあと払います）');
+      more.append(rt, mm, nl);
+      const open = o.amount > 0 && f.base && (o.noProof || o.amount !== f.base.fare || o.route !== f.base.route);
+      more.style.display = open ? '' : 'none';
+      if (!open) { const a = t('button', 'alt', 'いつもと違う'); a.type = 'button'; a.onclick = () => { more.style.display = ''; a.remove(); }; r.appendChild(a); }
+      r.appendChild(more);
       rows.appendChild(r);
     });
-    const route = f.days.map(d => d.route).filter(Boolean).pop() || f.lastRoute || '';
-    el('fareRoute').value = route; el('fareRoute').dataset.orig = route; el('fareRoute').oninput = fareUpdate;
+    renderBase(f);
     fareUpdate();
     renderPhotos(f);
+  }
+  // いつもの経路（基準）。2026-12-17 細田さん「駅やバス、時間帯などを先に基準として書かせたい」。登録するまで交通費は送れない
+  let baseEdit = false;
+  function renderBase(f) {
+    const box = el('fareBase'); box.textContent = '';
+    const b = f.base;
+    const has = (f.days || []).length > 0;
+    el('fareMain').style.display = b && has ? '' : 'none';
+    document.querySelector('#fare .photo').style.display = has ? '' : 'none';
+    if (b && !baseEdit) {
+      box.append(t('b', null, 'いつもの経路：'), b.route + '　1日 ' + Number(b.fare).toLocaleString() + '円');
+      const tm = [b.goTime ? '行き ' + b.goTime : '', b.backTime ? '帰り ' + b.backTime : ''].filter(Boolean).join('・');
+      if (tm) box.appendChild(t('div', 'muted', tm));
+      box.appendChild(t('div', 'muted', 'いつもと違う日は、その日の金額と区間を直して送ってください'));
+      const e = t('button', null, '経路を直す'); e.type = 'button'; e.style.marginTop = '6px'; e.onclick = () => { baseEdit = true; renderBase(fare); }; box.appendChild(e);
+      return;
+    }
+    box.appendChild(t('div', null, b ? 'いつもの経路を直します（前の経路も記録に残ります）' : 'はじめに、ふだん使う経路を登録してください。登録すると交通費を入れられます。いつもと違う日があっても大丈夫です（その日だけ直せます）'));
+    const g = t('div', 'g'), F = {};
+    const row = (lbl, el2) => { g.append(t('span', null, lbl), el2); };
+    const sel = document.createElement('select'); (f.modes || ['電車', 'バス', '電車とバス']).forEach(m => { const o = document.createElement('option'); o.value = m; o.textContent = m; sel.appendChild(o); }); if (b) sel.value = b.mode; F.mode = sel; row('乗り物', sel);
+    [['from', '乗る駅・停留所', '例：渋谷'], ['to', '降りる駅・停留所', '例：池尻大橋'], ['via', '乗り換え（任意）', '例：二子玉川'], ['goTime', '行きの時間帯', '例：9:00〜9:30'], ['backTime', '帰りの時間帯', '例：19:00〜20:00'], ['fare', '1日の往復の運賃', '例：356']].forEach(([k, lbl, ph]) => {
+      const i = document.createElement('input'); i.placeholder = ph; if (k === 'fare') i.inputMode = 'numeric'; if (b && b[k] != null) i.value = String(b[k]); F[k] = i; row(lbl, i);
+    });
+    box.appendChild(g);
+    const ok = t('button', 'ok', b ? 'この経路にする' : '登録する'); ok.type = 'button'; ok.style.marginTop = '8px';
+    const msg = t('div', 'msg');
+    ok.onclick = () => {
+      if (stale) return; ok.disabled = true;
+      const v = {}; Object.keys(F).forEach(k => { v[k] = F[k].value; });
+      google.script.run.withSuccessHandler(r => { baseEdit = false; if (data) { data.fare = r; cacheSet(data); } renderFare(r); el('fareMsg').className = 'msg ok'; el('fareMsg').textContent = 'いつもの経路を登録しました'; })
+        .withFailureHandler(e => { ok.disabled = false; msg.className = 'msg err'; msg.textContent = '登録できませんでした：' + e.message; }).staffFareBase(TOKEN, v);
+    };
+    box.append(ok);
+    if (b) { const c = t('button', null, 'やめる'); c.type = 'button'; c.style.margin = '8px 0 0 8px'; c.onclick = () => { baseEdit = false; renderBase(fare); }; box.appendChild(c); }
+    box.appendChild(msg);
   }
   // ICカードの利用履歴の写真（2026-12-16 A案・2026-12-17：まとめて選べる・写真ごとに何日の分か・日ごとに写真の有無）
   let editKey = null;
@@ -252,33 +321,21 @@
     const files = Array.from(el('photoFile').files || []); el('photoFile').value = '';
     if (!files.length || !fare || stale) return;
     const month = el('photoMonth').value || fare.month;
-    el('photoMsg').textContent = ''; let last = null, sent = 0, errs = [];
+    el('photoMsg').textContent = ''; let last = null, sent = 0, errs = [], got = new Set(), unread = 0;
     for (let i = 0; i < files.length; i++) {
-      el('photoPick').textContent = files.length > 1 ? '送っています… ' + files.length + '枚中' + (i + 1) + '枚目' : '送っています…';
-      try { last = await sendOne(month, await shrink(files[i])); sent++; } catch (e) { errs.push((i + 1) + '枚目：' + e.message); }
+      el('photoPick').textContent = (files.length > 1 ? files.length + '枚中' + (i + 1) + '枚目を' : '') + '送って読み取っています…';
+      try { last = await sendOne(month, await shrink(files[i])); sent++; (last.found || []).forEach(d => got.add(d)); if (!(last.found || []).length) unread++; } catch (e) { errs.push((i + 1) + '枚目：' + e.message); }
     }
     el('photoPick').textContent = '写真を選んで送る（何枚でもまとめて選べます）';
-    if (last) { editKey = nextUntagged(last) || last.newKey; if (data) { data.fare = last; cacheSet(data); } renderFare(last); }
-    el('photoMsg').className = 'msg ' + (errs.length ? 'err' : 'ok');
-    el('photoMsg').textContent = (sent ? sent + '枚送りました。写真の下で、何日の分かを確かめてください。' : '') + (errs.length ? '　送れなかった写真：' + errs.join('、') : '');
-  };
-  el('fareFill').onclick = () => {
-    if (!fare || stale) return;
-    const filled = fareInputs().map(i => fareNum(i.value)).filter(n => n > 0);
-    let v = filled.length ? filled[0] : 0;
-    try { v = v || Number(localStorage.getItem('wr-fare-last') || 0); } catch (e) {}
-    const a = prompt('未入力の日に入れる金額（円）', v ? String(v) : ''); if (a == null) return;
-    const n = fareNum(a);
-    if (!(Number.isInteger(n) && n > 0 && n <= fare.max)) { alert('1〜' + fare.max.toLocaleString() + '円の数字で入れてください'); return; }
-    fareInputs().forEach(i => { if (!String(i.value).trim()) i.value = String(n); });
-    fareUpdate();
+    if (last) { editKey = nextUntagged(last); if (data) { data.fare = last; cacheSet(data); } renderFare(last); }
+    const md = d => Number(d.slice(5, 7)) + '/' + Number(d.slice(8));
+    el('photoMsg').className = 'msg ' + (errs.length || unread ? 'err' : 'ok');
+    el('photoMsg').textContent = (sent ? sent + '枚送りました。' : '') + (got.size ? '写真から ' + [...got].sort().map(md).join('・') + ' を読み取って付けました。' : '')
+      + (unread ? unread + '枚は日付が読めませんでした。日付・駅・金額がはっきり写るように撮り直すか、その写真の下で何日の分かを選んでください。' : '') + (errs.length ? '　送れなかった写真：' + errs.join('、') : '');
   };
   el('fareSend').onclick = () => {
     if (!fare || fareBusy || stale) return;
-    const route = el('fareRoute').value.trim();
-    const routeChanged = route !== (el('fareRoute').dataset.orig || '');
-    const list = (routeChanged ? fareInputs().filter(i => fareNum(i.value) > 0 || fareNum(i.dataset.orig) > 0) : fareChanged())
-      .map(i => ({ date: i.dataset.date, amount: fareNum(i.value), route }));
+    const list = fareChanged().map(rowVal);
     if (!list.length) return;
     fareBusy = true; el('fareSend').textContent = '送信中…'; fareUpdate(); el('fareMsg').textContent = '';
     google.script.run.withSuccessHandler(f => {
