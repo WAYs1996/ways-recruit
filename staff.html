@@ -318,15 +318,49 @@
       img.src = url;
     });
   }
-  const sendOne = (month, b64) => new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej).staffFarePhoto(TOKEN, { month, mime: 'image/jpeg', data: b64 }));
+  // 2026-12-18 細田さん「写真の年は改善して」：写真を撮った日を、写真の中の記録（EXIF・XMP）から読む。読めなければ空（縮める前の元の写真から読む）
+  function shotDate(file) {
+    return file.slice(0, 1048576).arrayBuffer().then(buf => {
+      const v = new DataView(buf), u8 = new Uint8Array(buf), fmt = (y, m, d) => y + '-' + m + '-' + d;
+      const tiff = (t) => { // TIFF の中の DateTimeOriginal（0x9003）→ なければ DateTime（0x0132）
+        try {
+          const le = v.getUint16(t) === 0x4949, g16 = o => v.getUint16(o, le), g32 = o => v.getUint32(o, le);
+          const ifd = (o, want) => { const n = g16(t + o); for (let i = 0; i < n; i++) { const e = t + o + 2 + i * 12; if (g16(e) === want) return g32(e + 8); } return null; };
+          const str = o => { let r = ''; for (let i = 0; i < 19; i++) r += String.fromCharCode(u8[t + o + i]); const m = r.match(/^(\d{4}):(\d{2}):(\d{2})/); return m ? fmt(m[1], m[2], m[3]) : ''; };
+          const ifd0 = g32(t + 4), ex = ifd(ifd0, 0x8769);
+          const o = (ex != null && ifd(ex, 0x9003)) || ifd(ifd0, 0x0132);
+          return o ? str(o) : '';
+        } catch (e) { return ''; }
+      };
+      let got = '';
+      if (v.getUint16(0) === 0xFFD8) { // JPEG：APP1 の Exif
+        let o = 2;
+        while (o + 4 < buf.byteLength && v.getUint8(o) === 0xFF) {
+          const mk = v.getUint8(o + 1), len = v.getUint16(o + 2);
+          if (mk === 0xE1 && v.getUint32(o + 4) === 0x45786966) { got = tiff(o + 10); break; }
+          if (mk === 0xDA) break; o += 2 + len;
+        }
+      } else if (v.getUint32(0) === 0x89504E47) { // PNG：eXIf のかたまり
+        let o = 8;
+        while (o + 8 < buf.byteLength) { const len = v.getUint32(o), ty = String.fromCharCode(u8[o + 4], u8[o + 5], u8[o + 6], u8[o + 7]); if (ty === 'eXIf') { got = tiff(o + 8); break; } if (ty === 'IDAT') break; o += 12 + len; }
+      }
+      if (!got) { // XMP（スクリーンショットなど）
+        let t = ''; for (let i = 0; i < u8.length; i++) t += String.fromCharCode(u8[i]);
+        const m = t.match(/(?:DateTimeOriginal|DateCreated|CreateDate)[^0-9]{0,6}(\d{4})[-:](\d{2})[-:](\d{2})/);
+        if (m) got = fmt(m[1], m[2], m[3]);
+      }
+      return /^\d{4}-\d{2}-\d{2}$/.test(got) && got >= '2000' ? got : '' // 古い日付も送る（古い写真を断るため。2026-12-18 Codex）;
+    }).catch(() => '');
+  }
+  const sendOne = (month, b64, shotAt) => new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej).staffFarePhoto(TOKEN, { month, mime: 'image/jpeg', data: b64, shotAt }));
   el('photoFile').onchange = async () => {
     const files = Array.from(el('photoFile').files || []); el('photoFile').value = '';
     if (!files.length || !fare || stale) return;
     const month = el('photoMonth').value || fare.month;
-    el('photoMsg').textContent = ''; let last = null, sent = 0, errs = [], got = new Set(), unread = 0;
+    el('photoMsg').textContent = ''; let last = null, sent = 0, errs = [], got = new Set(), unread = 0, wrong = new Set();
     for (let i = 0; i < files.length; i++) {
       el('photoPick').textContent = (files.length > 1 ? files.length + '枚中' + (i + 1) + '枚目を' : '') + '送って読み取っています…';
-      try { last = await sendOne(month, await shrink(files[i])); sent++; (last.found || []).forEach(d => got.add(d)); if (!(last.found || []).length) unread++; } catch (e) { errs.push((i + 1) + '枚目：' + e.message); }
+      try { const shot = await shotDate(files[i]); last = await sendOne(month, await shrink(files[i]), shot); sent++; (last.found || []).forEach(d => got.add(d)); (last.wrongYear || []).forEach(d => wrong.add(d)); if (!(last.found || []).length) unread++; } catch (e) { errs.push((i + 1) + '枚目：' + e.message); }
     }
     el('photoPick').textContent = '写真を選んで送る（何枚でもまとめて選べます）';
     if (last) {
@@ -335,8 +369,9 @@
       if (fare && fareChanged().length) { fare.photos = last.photos; fare.photoDays = last.photoDays; renderPhotos(fare); } else renderFare(last);
     }
     const md = d => Number(d.slice(5, 7)) + '/' + Number(d.slice(8));
-    el('photoMsg').className = 'msg ' + (errs.length || unread ? 'err' : 'ok');
+    el('photoMsg').className = 'msg ' + (errs.length || unread || wrong.size ? 'err' : 'ok');
     el('photoMsg').textContent = (sent ? sent + '枚送りました。' : '') + (got.size ? '写真から ' + [...got].sort().map(md).join('・') + ' を読み取って付けました。' : '')
+      + (wrong.size ? [...wrong].sort().map(md).join('・') + ' は写真に別の年も写っているので、細田さんの確かめになります（今年の分だけが写った写真だと早く確かめられます）。' : '')
       + (unread ? unread + '枚は日付が読めませんでした。日付・駅・金額がはっきり写るように撮り直すか、その写真の下で何日の分かを選んでください。' : '') + (errs.length ? '　送れなかった写真：' + errs.join('、') : '');
   };
   el('fareSend').onclick = () => {
