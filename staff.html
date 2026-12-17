@@ -198,7 +198,8 @@
   }
   function renderFare(f) {
     fare = f;
-    if (!f || (!(f.days || []).length && f.base)) { el('fare').style.display = 'none'; return; } // 今月まだ出勤がなく、経路も登録済みなら出さない（経路がまだなら、登録だけ出す）
+    const prevDays = Object.keys(f && f.photoDays || {}).filter(m => m !== (f && f.month)).some(m => (f.photoDays[m] || []).length); // 月初：先月の写真を翌月5日まで（2026-12-17 Codex）
+    if (!f || (!(f.days || []).length && f.base && !prevDays)) { el('fare').style.display = 'none'; return; } // 今月まだ出勤がなく、経路も登録済みで、先月の写真も出せないなら出さない
     el('fare').style.display = 'block';
     el('fareTitle').textContent = f.label + 'の交通費';
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
@@ -238,8 +239,9 @@
     const box = el('fareBase'); box.textContent = '';
     const b = f.base;
     const has = (f.days || []).length > 0;
+    const prevDays = Object.keys(f.photoDays || {}).filter(m => m !== f.month).some(m => (f.photoDays[m] || []).length);
     el('fareMain').style.display = b && has ? '' : 'none';
-    document.querySelector('#fare .photo').style.display = has ? '' : 'none';
+    document.querySelector('#fare .photo').style.display = has || prevDays ? '' : 'none';
     if (b && !baseEdit) {
       box.append(t('b', null, 'いつもの経路：'), b.route + '　1日 ' + Number(b.fare).toLocaleString() + '円');
       const tm = [b.goTime ? '行き ' + b.goTime : '', b.backTime ? '帰り ' + b.backTime : ''].filter(Boolean).join('・');
@@ -327,7 +329,11 @@
       try { last = await sendOne(month, await shrink(files[i])); sent++; (last.found || []).forEach(d => got.add(d)); if (!(last.found || []).length) unread++; } catch (e) { errs.push((i + 1) + '枚目：' + e.message); }
     }
     el('photoPick').textContent = '写真を選んで送る（何枚でもまとめて選べます）';
-    if (last) { editKey = nextUntagged(last); if (data) { data.fare = last; cacheSet(data); } renderFare(last); }
+    if (last) {
+      editKey = nextUntagged(last); if (data) { data.fare = last; cacheSet(data); }
+      // まだ送っていない交通費の入力があれば、入力を消さないように写真の欄だけ新しくする（2026-12-17 Codex）
+      if (fare && fareChanged().length) { fare.photos = last.photos; fare.photoDays = last.photoDays; renderPhotos(fare); } else renderFare(last);
+    }
     const md = d => Number(d.slice(5, 7)) + '/' + Number(d.slice(8));
     el('photoMsg').className = 'msg ' + (errs.length || unread ? 'err' : 'ok');
     el('photoMsg').textContent = (sent ? sent + '枚送りました。' : '') + (got.size ? '写真から ' + [...got].sort().map(md).join('・') + ' を読み取って付けました。' : '')

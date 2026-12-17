@@ -155,11 +155,12 @@
       .withSuccessHandler(r => { if (--inflight === 0) el('busy').style.display = 'none'; res(r); })
       .withFailureHandler(e => { if (--inflight === 0) el('busy').style.display = 'none'; toast('保存できませんでした：' + e.message, true); alert('保存できませんでした：' + e.message + '\nもう一度お試しください。'); rej(e); })[fn](...args));
   }
-  // 2026-12-16 細田さん「読み込みが遅すぎる」：月を開くときは前に読んだ内容をすぐ出し、裏で最新を読む（最新が届くまでは押しても何もしない）。
-  // 最初に開いたあと、ほかの月も裏で読んでおくので、月の切り替えがすぐ出る
-  const CK = 'wr-admin-';
-  function cacheGet(m) { try { const j = JSON.parse(localStorage.getItem(CK + m) || 'null'); return j && j.days && j.month === m ? j : null; } catch (e) { return null; } }
-  function cacheSet(d) { try { localStorage.setItem(CK + d.month, JSON.stringify(d)); } catch (e) {} }
+  // 2026-12-16 細田さん「読み込みが遅すぎる」：開いているあいだだけ、読んだ月をおぼえておく（月の切り替えがすぐ出る）。
+  // 2026-12-17 Codex：本人専用のリンクや電話・メールを端末に残さないよう、localStorage には保存しない（前に保存したものは消す）
+  const CK = 'wr-admin-', mem = {};
+  try { Object.keys(localStorage).filter(k => k.indexOf(CK) === 0).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  function cacheGet(m) { const j = mem[m]; return j && j.days && j.month === m ? j : null; }
+  function cacheSet(d) { if (d && d.month) mem[d.month] = d; }
   let prefetched = false;
   function prefetch(d) {
     if (prefetched) return; prefetched = true;
@@ -399,7 +400,7 @@
   function renderFareList(f) {
     fareMonth = f.month;
     const bar = el('fareMonths'); bar.textContent = '';
-    f.months.forEach(x => { const b = t('button', x === f.month ? 'on' : '', mLabel(x) + (x === f.months[0] ? '（今月）' : '（先月・締め済み）')); b.onclick = () => loadFare(x); bar.appendChild(b); });
+    f.months.forEach((x, i) => { const b = t('button', x === f.month ? 'on' : '', mLabel(x) + (i === 0 ? '（今月）' : i === 1 ? '（先月・締め済み）' : '（先々月・締め済み）')); b.onclick = () => loadFare(x); bar.appendChild(b); });
     const box = el('fareBox'); box.textContent = '';
     if (!f.people.length) { box.textContent = mLabel(f.month) + 'の交通費はまだありません。'; return; }
     box.appendChild(t('div', null, mLabel(f.month) + '　入力 ' + f.total.toLocaleString() + '円 → 払う ' + (f.payTotal || 0).toLocaleString() + '円'));
@@ -429,9 +430,9 @@
           const act = t('div'); act.style.marginTop = '4px';
           const go = async (dec) => { let note = ''; if (dec === '差し戻し') { note = prompt(x.label + ' を差し戻します。理由（本人には届きません。メモ用）', '') ; if (note === null) return; }
             try { renderFareList(await call('shiftFareReview', KEY, fareMonth, p.staffId, x.date, dec, note || '')); toast(x.label + '：' + (dec || '取り消し')); } catch (e) {} };
-          if (!x.review || x.review.decision !== 'OK') { const b = t('button', 'sm', 'OK（払う）'); b.onclick = () => go('OK'); act.appendChild(b); }
-          if (!x.review || x.review.decision !== '差し戻し') { const b = t('button', 'sm', '差し戻し'); b.style.marginLeft = '6px'; b.onclick = () => go('差し戻し'); act.appendChild(b); }
-          if (x.review) { const b = t('button', 'sm', '決めたのを取り消す'); b.style.marginLeft = '6px'; b.onclick = () => go(''); act.appendChild(b); act.appendChild(t('span', 'muted', '　' + x.review.decision + '（' + x.review.at + (x.review.note ? '・' + x.review.note : '') + '）')); }
+          if (!x.review || x.review.stale || x.review.decision !== 'OK') { const b = t('button', 'sm', 'OK（払う）'); b.onclick = () => go('OK'); act.appendChild(b); }
+          if (!x.review || x.review.stale || x.review.decision !== '差し戻し') { const b = t('button', 'sm', '差し戻し'); b.style.marginLeft = '6px'; b.onclick = () => go('差し戻し'); act.appendChild(b); }
+          if (x.review) { const b = t('button', 'sm', '決めたのを取り消す'); b.style.marginLeft = '6px'; b.onclick = () => go(''); act.appendChild(b); act.appendChild(x.review.stale ? red('　前に「' + x.review.decision + '」にしたあと、本人が中身を変えたので、その決定は効いていません（もう一度決めてください）') : t('span', 'muted', '　' + x.review.decision + '（' + x.review.at + (x.review.note ? '・' + x.review.note : '') + '）')); }
           row.appendChild(act);
         }
         d.appendChild(row);
