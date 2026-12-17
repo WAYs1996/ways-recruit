@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>交通費の提出ページ（見本）</title>
+<meta name="claude:search" content="スタッフ用の出勤日の提出ページの見本。今月の出勤した日ごとに交通費と区間を入れて送り、ICカードの利用履歴の写真を付ける欄がある。その下に出勤日を選ぶカレンダー。中身は作りもので、どこにも送られない。">
+<meta name="robots" content="noindex">
+<style>
+  :root { --main:#0b5a6b; --req:#1d6b3a; --line:#d9e2e5; --bg:#f6f8f9; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:"Hiragino Sans","Noto Sans JP",sans-serif; color:#1d2b30; background:var(--bg); }
+  .wrap { max-width:560px; margin:0 auto; padding:18px 14px 120px; }
+  h1 { font-size:19px; margin:0 0 6px; }
+  .lead { font-size:14px; line-height:1.7; color:#44555b; margin:0 0 10px; }
+  .tabs { display:flex; gap:8px; margin:10px 0 6px; }
+  .tab { flex:1; padding:10px 6px; border:1px solid var(--line); background:#fff; border-radius:10px; font-size:15px; color:#1d2b30; }
+  .tab.on { background:var(--main); color:#fff; border-color:var(--main); }
+  .tab small { display:block; font-size:11px; margin-top:2px; opacity:.85; }
+  .state { font-size:13px; color:#6b7c82; margin:0 2px 8px; min-height:18px; }
+  .grid { display:grid; grid-template-columns:repeat(7,1fr); gap:6px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px; }
+  .h { text-align:center; font-size:12px; color:#6b7c82; }
+  .h.sun { color:#b3261e; } .h.sat { color:#1a56a8; }
+  .d { aspect-ratio:1; border:1px solid var(--line); border-radius:8px; background:#fff; font-size:16px; color:#1d2b30; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0; }
+  .d small { font-size:10px; margin-top:1px; }
+  .d.on { background:var(--main); color:#fff; border-color:var(--main); }
+  .d.off { background:#eceff0; color:#8a989d; border-style:dashed; }
+  .d.lock { cursor:default; }
+  .d.past { opacity:.3; }
+  .d.short { background:#fde4e1; border-color:#f0aaa2; }
+  .d.full { background:#f3f6f7; }
+  .d .n { font-size:9px; line-height:1.1; opacity:.9; }
+  .d.short .n { color:#b3261e; font-weight:700; }
+  .d.on .n { color:#fff; }
+  .d.on.short, .d.on.full { background:var(--main); color:#fff; border-color:var(--main); }
+  .d.on.short .n { color:#ffd6d1; }
+  .d.on.short { box-shadow:inset 0 -4px 0 #f07a6e; }
+  .sumline { font-size:13px; color:#1d2b30; background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:0 0 8px; line-height:1.7; }
+  .sumline b { color:var(--req); }
+  .legend { font-size:12px; color:#6b7c82; margin:8px 2px; line-height:1.9; }
+  .sw { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-1px; margin-right:4px; }
+  .quick { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 0; }
+  .quick button { flex:1 1 30%; min-height:44px; background:#fff; border:1px solid #9fb4ba; border-radius:10px; font-size:13px; color:#1d2b30; padding:6px 4px; }
+  .quick button.clr { color:#b3261e; border-color:#e3a59f; }
+  .tab.dirty { box-shadow:0 0 0 3px #f2b705; }
+  .none { display:block; width:100%; margin-top:10px; padding:11px; background:#fff; border:1px dashed #9fb4ba; border-radius:10px; font-size:14px; color:#44555b; }
+  .note { font-size:12px; color:#6b7c82; line-height:1.7; margin-top:12px; }
+  .bar { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line); padding:12px 14px calc(12px + env(safe-area-inset-bottom)); }
+  .bar .in { max-width:560px; margin:0 auto; display:flex; gap:10px; align-items:center; }
+  .count { flex:1; font-size:14px; line-height:1.4; }
+  .go { background:var(--main); color:#fff; border:0; border-radius:10px; padding:13px 22px; font-size:16px; font-weight:700; }
+  .go:disabled { background:#9fb4ba; }
+  .msg { font-size:14px; margin-top:10px; line-height:1.6; }
+  .err { color:#b3261e; } .ok { color:#1d6b3a; }
+  /* 交通費（2026-12-16） */
+  .fare { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; margin:4px 0 14px; display:none; }
+  .fare h2 { font-size:16px; margin:0 0 4px; }
+  .fare .sub { font-size:12px; color:#6b7c82; margin:0 0 8px; line-height:1.6; }
+  .fare .row { display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid #eef2f3; font-size:14px; }
+  .fare .row .dl { flex:1; }
+  .fare .row.today .dl { font-weight:700; color:var(--main); }
+  .fare input.amt { width:96px; font-size:16px; padding:8px; border:1px solid #9fb4ba; border-radius:8px; text-align:right; }
+  .fare input.amt.chg { border-color:#f2b705; box-shadow:0 0 0 2px #fbe3a0; }
+  .fare input.route { width:100%; font-size:15px; padding:8px; border:1px solid #9fb4ba; border-radius:8px; margin:4px 0 8px; }
+  .fare .btns { display:flex; gap:8px; margin-top:10px; }
+  .fare .btns button { flex:1; min-height:44px; border-radius:10px; font-size:14px; }
+  .fare .fill { background:#fff; border:1px solid #9fb4ba; color:#1d2b30; }
+  .fare .send { background:var(--main); color:#fff; border:0; font-weight:700; }
+  .fare .send:disabled { background:#9fb4ba; }
+  .fare .tot { font-size:14px; margin-top:8px; }
+  .fare .photo { margin-top:12px; padding-top:10px; border-top:1px solid #eef2f3; font-size:14px; }
+  .fare .photo .warn { color:#b3261e; font-weight:700; }
+  .fare .photo label.pick { display:block; text-align:center; min-height:44px; line-height:44px; border:1px dashed #9fb4ba; border-radius:10px; margin-top:6px; color:var(--main); font-weight:700; }
+  .fare .photo input[type=file] { display:none; }
+  .fare .photo select { font-size:15px; padding:6px; border-radius:8px; border:1px solid #9fb4ba; }
+</style>
+</head>
+<body>
+<div style="background:#fff4cc;color:#5c4400;padding:10px 14px;font-size:14px;text-align:center">見本です。中身は作りもので、押してもどこにも送られません（12月16日として表示）</div>
+<div class="wrap">
+  <h1 id="title">出勤できる日のお知らせ</h1>
+  <p class="lead" id="lead">読み込んでいます…</p>
+  <div class="fare" id="fare">
+    <h2 id="fareTitle">交通費</h2>
+    <p class="sub">出勤した日の交通費（実費・1日1,000円まで）を入れて「交通費を送る」を押してください。毎日でも、まとめてでも大丈夫です。月末で締めます（前の月の分はあとから入れられません）。</p>
+    <input class="route" id="fareRoute" maxlength="60" placeholder="区間（例：渋谷→池尻大橋 往復）">
+    <div id="fareRows"></div>
+    <div class="tot" id="fareTot"></div>
+    <div class="btns"><button type="button" class="fill" id="fareFill">未入力の日を<br>同じ金額でうめる</button><button type="button" class="send" id="fareSend" disabled>交通費を送る</button></div>
+    <div class="msg" id="fareMsg"></div>
+    <div class="photo">
+      <div><b>ICカードの利用履歴の写真</b>（月に1回以上。モバイルSuica・PASMO の履歴画面のスクリーンショットか、駅の券売機で印字した履歴の写真）</div>
+      <div id="photoState" style="margin-top:4px"></div>
+      <div id="photoMonthBox" style="margin-top:6px;display:none">どの月の分？ <select id="photoMonth"></select></div>
+      <label class="pick" for="photoFile" id="photoPick">写真を選んで送る</label><input type="file" id="photoFile" accept="image/*">
+      <div class="msg" id="photoMsg"></div>
+    </div>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div class="state" id="state"></div>
+  <div class="sumline" id="sumline"></div>
+  <div class="grid" id="grid"></div>
+  <div class="quick" id="quick">
+    <button type="button" id="qWd">平日（月〜金）を<br>全部えらぶ</button>
+    <button type="button" id="qWe">土・日を<br>全部えらぶ</button>
+    <button type="button" class="clr" id="qClr">送信前の選択を<br>はずす</button>
+  </div>
+  <div class="legend">
+    <span class="sw" style="background:#0b5a6b"></span>出勤する日（タップで選択。送信した日がそのまま出勤日になります）<br>
+    <span class="sw" style="background:#eceff0;border:1px dashed #9fb4ba"></span>お休み（担当者がお休みにした日）
+    <span id="legCnt" style="display:none"><br><span class="sw" style="background:#fde4e1;border:1px solid #f0aaa2"></span>人が足りない日（「1/2」＝出勤する人 1人／必要 2人。あなたの選択も入れた数です）</span>
+  </div>
+  <div class="msg" id="msg"></div>
+  <p class="note">今日以前の日は変更できません。当日のご都合はメールでご連絡ください。</p>
+</div>
+<div class="bar"><div class="in">
+  <div class="count" id="count"></div>
+  <button class="go" id="go" disabled>送信する</button>
+</div></div>
+<script>
+// 見本：本物のサーバーには送らない。中身は作りもの
+(function(){
+  const today='2026-12-16', on=['2026-12-07','2026-12-08','2026-12-09','2026-12-12','2026-12-14','2026-12-16','2026-12-18','2026-12-19','2026-12-21','2026-12-23'];
+  const dow=d=>['日','月','火','水','木','金','土'][new Date(d+'T00:00:00+09:00').getDay()];
+  const lab=d=>Number(d.slice(5,7))+'月'+Number(d.slice(8))+'日（'+dow(d)+'）';
+  const photos=[];const fare={'2026-12-07':480,'2026-12-08':480,'2026-12-09':480};
+  function month(m,label,n){const days=[];for(let i=1;i<=n;i++){const d=m+'-'+String(i).padStart(2,'0');days.push({date:d,day:i,dow:dow(d),past:d<=today,status:on.includes(d)?'on':'',need:2,cnt:on.includes(d)?2:1});}return{month:m,label,submittedAt:m==='2026-12'?'12/6 21:10':'',days};}
+  function fareGet(){const days=on.filter(d=>d<=today).map(d=>({date:d,label:lab(d),amount:fare[d]||'',route:fare[d]?'渋谷→池尻大橋 往復':''}));return{month:'2026-12',label:'12月',max:1000,days,total:days.reduce((t,d)=>t+(Number(d.amount)||0),0),lastRoute:'渋谷→池尻大橋 往復',photos:photos.slice(),photoMonths:[{month:'2026-12',label:'12月'}],photoMax:10};}
+  const api={
+    staffGet:()=>({name:'見本 花子',today,deadline:20,workTime:'',months:[month('2026-12','12月',31),month('2027-01','1月',31)],fare:fareGet()}),
+    staffSubmit:(t,p)=>({ok:true,result:p.map(x=>({month:x.month,count:x.dates.length}))}),
+    staffFarePhoto:(t,p)=>{photos.push({month:p.month,label:'12月',at:'12/16 22:58'});return fareGet();},
+    staffFareSubmit:(t,list)=>{for(const e of list){const n=Number(String(e.amount).replace(/[,，円\s]/g,''))||0;if(n&&!e.route)throw new Error('区間（例：渋谷→池尻大橋 往復）を入れてください');if(n>1000)throw new Error(lab(e.date)+'：交通費は1日 1,000円までです');if(n)fare[e.date]=n;else delete fare[e.date];}return fareGet();}
+  };
+  function runner(ok,ng){return new Proxy({},{get:(_,k)=>k==='withSuccessHandler'?h=>runner(h,ng):k==='withFailureHandler'?h=>runner(ok,h):(...a)=>setTimeout(()=>{try{ok&&ok(api[k](...a));}catch(e){ng&&ng(e);}},400)});}
+  window.google={script:{run:runner(null,null)}};
+  window.prompt=(q,v)=>v||'480'; window.alert=m=>console.log(m); // 見本の画面では入力の窓が出せないので、前と同じ金額を入れたことにする
+})();
+</script>
+<script>
+  const TOKEN = 'f'.repeat(32);
+  const el = id => document.getElementById(id);
+  const WD = ['日','月','火','水','木','金','土'];
+  let data = null, cur = null, sel = [], orig = [], busy = false, stale = false;
+  // 2026-12-16 細田さん「読み込みが遅すぎる」：前に開いたときの内容をすぐ出し、裏で最新を読む。最新が届くまでは押せない（古い内容で送らない）
+  const CK = 'wr-staff-' + TOKEN;
+  function cacheGet() { try { const j = JSON.parse(localStorage.getItem(CK) || 'null'); return j && j.months ? j : null; } catch (e) { return null; } }
+  function cacheSet(d) { try { localStorage.setItem(CK, JSON.stringify(d)); } catch (e) {} }
+  // 日本時間の今月（端末の時計の地域に関係なく）
+  function jstMonth() { return new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 7); }
+  function rel(m) {
+    const [y1, m1] = jstMonth().split('-').map(Number), [y2, m2] = m.split('-').map(Number);
+    const n = (y2 - y1) * 12 + (m2 - m1);
+    return n === 0 ? '今月' : n === 1 ? '来月' : n === 2 ? '再来月' : n < 0 ? '先月' : n + 'か月後';
+  }
+  function t(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function same(a, b) { return a.size === b.size && [...a].every(x => b.has(x)); }
+  function dirty(i) { return !same(sel[i], orig[i]); }
+  function anyDirty() { return data && data.months.some((_, i) => dirty(i)); }
+  function load(keepMsg) {
+    if (!data) { const c = cacheGet(); if (c) { stale = true; apply(c, keepMsg); el('msg').className = 'msg'; el('msg').textContent = '最新の内容を読み込んでいます…'; } }
+    google.script.run.withSuccessHandler(d => {
+      const wasStale = stale; stale = false; cacheSet(d);
+      apply(d, keepMsg && !wasStale);
+    }).withFailureHandler(e => { stale = false; try { localStorage.removeItem(CK); } catch (x) {} showError(e.message); }).staffGet(TOKEN);
+  }
+  function apply(d, keepMsg) {
+      data = d;
+      el('title').textContent = d.name + ' さんの出勤日';
+      el('lead').textContent = '出勤できる日をタップして選び、「送信する」を押してください。送信した日が、そのまま出勤日になります（前日の夕方に確認のメールが届きます）。翌月分は毎月' + d.deadline + '日ごろまでにお知らせください。';
+      if (cur === null) { const i = d.months.findIndex(m => m.month === jstMonth()); cur = i >= 0 ? i : 0; }
+      // 出勤の日（on）だけを選択中にする。お休み（off）は選べない
+      sel = d.months.map(m => new Set(m.days.filter(x => x.status && x.status !== 'off').map(x => x.date)));
+      orig = sel.map(s => new Set(s));
+      if (!keepMsg) el('msg').textContent = '';
+      render();
+      renderFare(d.fare);
+  }
+  // ---- 交通費（2026-12-16 細田さん：本人が毎日入れる・まとめてもよい・手軽さ重視・末締め・承認なし） ----
+  let fare = null, fareBusy = false;
+  function fareInputs() { return Array.from(document.querySelectorAll('#fareRows input.amt')); }
+  function fareNum(v) { v = String(v || '').replace(/[,，円\s]/g, '').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)); return v === '' ? 0 : Number(v); }
+  function fareChanged() { return fareInputs().filter(i => fareNum(i.value) !== fareNum(i.dataset.orig)); }
+  function fareUpdate() {
+    let tot = 0, bad = false;
+    fareInputs().forEach(i => { const n = fareNum(i.value); i.classList.toggle('chg', n !== fareNum(i.dataset.orig)); if (!(Number.isInteger(n) && n >= 0 && n <= fare.max)) bad = true; else tot += n; });
+    const noRoute = tot > 0 && !el('fareRoute').value.trim();
+    el('fareTot').textContent = fare.label + 'の交通費：合計 ' + tot.toLocaleString() + '円' + (bad ? '（1日 ' + fare.max.toLocaleString() + '円までの数字で入れてください）' : noRoute ? '（区間を入れてください）' : '');
+    el('fareSend').disabled = fareBusy || stale || bad || noRoute || !(fareChanged().length || el('fareRoute').value.trim() !== (el('fareRoute').dataset.orig || ''));
+  }
+  function renderFare(f) {
+    fare = f;
+    if (!f || !f.days || !f.days.length) { el('fare').style.display = 'none'; return; } // 今月まだ出勤がなければ出さない
+    el('fare').style.display = 'block';
+    el('fareTitle').textContent = f.label + 'の交通費';
+    const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+    const rows = el('fareRows'); rows.textContent = '';
+    // 今日を上に、あとは新しい日から
+    f.days.slice().reverse().forEach(d => {
+      const r = t('div', 'row' + (d.date === today ? ' today' : ''));
+      r.appendChild(t('span', 'dl', d.label + (d.date === today ? '・今日' : '')));
+      const i = t('input', 'amt'); i.inputMode = 'numeric'; i.placeholder = '0'; i.value = d.amount === '' ? '' : String(d.amount); i.dataset.orig = i.value; i.dataset.date = d.date;
+      i.setAttribute('aria-label', d.label + 'の交通費（円）'); i.oninput = fareUpdate; i.readOnly = stale;
+      r.append(i, t('span', null, '円')); rows.appendChild(r);
+    });
+    const route = f.days.map(d => d.route).filter(Boolean).pop() || f.lastRoute || '';
+    el('fareRoute').value = route; el('fareRoute').dataset.orig = route; el('fareRoute').oninput = fareUpdate;
+    fareUpdate();
+    renderPhotos(f);
+  }
+  // ICカードの利用履歴の写真（2026-12-16 細田さん「A案」：月に1回以上。写真のない月は交通費が支払に入らない）
+  function renderPhotos(f) {
+    const pm = f.photoMonths || [], ph = f.photos || [];
+    const cnt = m => ph.filter(p => p.month === m).length;
+    const st = el('photoState'); st.textContent = '';
+    pm.forEach(m => {
+      const n = cnt(m.month), d = t('div');
+      if (n) d.append(m.label + 'の分：' + n + '枚 送りました（最後 ' + ph.filter(p => p.month === m.month).map(p => p.at).pop() + '）');
+      else if (m.month === f.month && f.total > 0) d.append(t('span', 'warn', m.label + 'の分：まだありません。写真がないと' + m.label + 'の交通費は支払に入りません'));
+      else d.append(m.label + 'の分：まだありません');
+      st.appendChild(d);
+    });
+    const sel = el('photoMonth'); sel.textContent = '';
+    pm.forEach(m => { const o = document.createElement('option'); o.value = m.month; o.textContent = m.label; sel.appendChild(o); });
+    el('photoMonthBox').style.display = pm.length > 1 ? 'block' : 'none';
+  }
+  function shrink(file) { // 長い辺 1600px の JPEG にする（送る時間を短く）
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)); const c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.85).split(',')[1]); };
+      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('この写真は読めませんでした。スクリーンショット（PNG・JPEG）でお試しください')); };
+      img.src = url;
+    });
+  }
+  el('photoFile').onchange = async () => {
+    const file = el('photoFile').files[0]; el('photoFile').value = '';
+    if (!file || !fare || stale) return;
+    el('photoPick').textContent = '送っています…'; el('photoMsg').textContent = '';
+    try {
+      const b64 = await shrink(file);
+      google.script.run.withSuccessHandler(f => {
+        el('photoPick').textContent = '写真を選んで送る';
+        if (data) { data.fare = f; cacheSet(data); }
+        renderFare(f); el('photoMsg').className = 'msg ok'; el('photoMsg').textContent = '写真を送りました。ありがとうございます。';
+      }).withFailureHandler(e => { el('photoPick').textContent = '写真を選んで送る'; el('photoMsg').className = 'msg err'; el('photoMsg').textContent = '送れませんでした：' + e.message; })
+        .staffFarePhoto(TOKEN, { month: el('photoMonth').value || fare.month, mime: 'image/jpeg', data: b64 });
+    } catch (e) { el('photoPick').textContent = '写真を選んで送る'; el('photoMsg').className = 'msg err'; el('photoMsg').textContent = e.message; }
+  };
+  el('fareFill').onclick = () => {
+    if (!fare || stale) return;
+    const filled = fareInputs().map(i => fareNum(i.value)).filter(n => n > 0);
+    let v = filled.length ? filled[0] : 0;
+    try { v = v || Number(localStorage.getItem('wr-fare-last') || 0); } catch (e) {}
+    const a = prompt('未入力の日に入れる金額（円）', v ? String(v) : ''); if (a == null) return;
+    const n = fareNum(a);
+    if (!(Number.isInteger(n) && n > 0 && n <= fare.max)) { alert('1〜' + fare.max.toLocaleString() + '円の数字で入れてください'); return; }
+    fareInputs().forEach(i => { if (!String(i.value).trim()) i.value = String(n); });
+    fareUpdate();
+  };
+  el('fareSend').onclick = () => {
+    if (!fare || fareBusy || stale) return;
+    const route = el('fareRoute').value.trim();
+    const routeChanged = route !== (el('fareRoute').dataset.orig || '');
+    const list = (routeChanged ? fareInputs().filter(i => fareNum(i.value) > 0 || fareNum(i.dataset.orig) > 0) : fareChanged())
+      .map(i => ({ date: i.dataset.date, amount: fareNum(i.value), route }));
+    if (!list.length) return;
+    fareBusy = true; el('fareSend').textContent = '送信中…'; fareUpdate(); el('fareMsg').textContent = '';
+    google.script.run.withSuccessHandler(f => {
+      fareBusy = false; el('fareSend').textContent = '交通費を送る';
+      const last = list.map(x => x.amount).filter(n => n > 0).pop(); try { if (last) localStorage.setItem('wr-fare-last', String(last)); } catch (e) {}
+      if (data) { data.fare = f; cacheSet(data); }
+      renderFare(f);
+      el('fareMsg').className = 'msg ok'; el('fareMsg').textContent = '送りました（' + f.label + ' 合計 ' + f.total.toLocaleString() + '円）。ありがとうございます。';
+    }).withFailureHandler(e => { fareBusy = false; el('fareSend').textContent = '交通費を送る'; fareUpdate(); el('fareMsg').className = 'msg err'; el('fareMsg').textContent = '送れませんでした：' + e.message; })
+      .staffFareSubmit(TOKEN, list);
+  };
+  function render() {
+    const tabs = el('tabs'); tabs.textContent = '';
+    data.months.forEach((m, i) => {
+      const b = t('button', 'tab' + (i === cur ? ' on' : '') + (dirty(i) ? ' dirty' : ''), m.label + '（' + rel(m.month) + '）');
+      b.type = 'button';
+      b.appendChild(t('small', null, dirty(i) ? '● 未送信の変更あり' : (m.submittedAt ? '送信済み ' + m.submittedAt : '未送信')));
+      b.onclick = () => { cur = i; render(); };
+      tabs.appendChild(b);
+    });
+    const m = data.months[cur];
+    el('state').textContent = m.submittedAt ? '最後に送信：' + m.submittedAt : 'この月はまだ送信していません';
+    const g = el('grid'); g.textContent = '';
+    WD.forEach((w, i) => g.appendChild(t('div', 'h' + (i === 0 ? ' sun' : i === 6 ? ' sat' : ''), w)));
+    for (let i = 0; i < WD.indexOf(m.days[0].dow); i++) g.appendChild(t('div'));
+    m.days.forEach(d => {
+      const b = t('button', 'd'); b.type = 'button';
+      b.appendChild(document.createTextNode(String(d.day)));
+      const isOff = d.status === 'off';
+      // 送信済みの出勤日（今日より先）は外せない
+      const locked = d.status === 'on' && !d.past;
+      if (sel[cur].has(d.date)) b.classList.add('on');
+      if (locked) { b.classList.add('lock'); b.appendChild(t('small', null, '確定')); }
+      else if (isOff) { b.classList.add('off'); b.appendChild(t('small', null, 'お休み')); }
+      // 人数（サーバーが need と cnt を返すときだけ出す。cnt は送信済みの本人を含む数なので、未送信の選択で差し替える）
+      if (typeof d.cnt === 'number' && d.need > 0 && !d.past && !isOff) {
+        const a = d.cnt - (orig[cur].has(d.date) ? 1 : 0) + (sel[cur].has(d.date) ? 1 : 0);
+        b.appendChild(t('small', 'n', (a < d.need ? '!' : '') + a + '/' + d.need));
+        b.classList.add(a < d.need ? 'short' : 'full');
+        b.setAttribute('aria-label', d.day + '日 出勤する人 ' + a + '人／必要 ' + d.need + '人' + (a < d.need ? '（足りない）' : ''));
+        el('legCnt').style.display = '';
+      }
+      if (d.past || isOff) { if (d.past) b.classList.add('past'); b.disabled = true; if (isOff) b.setAttribute('aria-label', d.day + '日 お休み（担当者がお休みにした日）'); }
+      else b.onclick = () => {
+        if (busy || stale) return;
+        if (locked) return; // 送信済みの出勤日は外せない（説明は出さない：細田さん 2026-12-07）
+        if (sel[cur].has(d.date)) sel[cur].delete(d.date); else sel[cur].add(d.date);
+        render();
+      };
+      g.appendChild(b);
+    });
+    const offDays = m.days.filter(d => d.status === 'off').map(d => d.day + '日');
+    el('sumline').textContent = '';
+    el('sumline').append(m.label + '：出勤日 ', t('b', null, String(sel[cur].size)), ' 日' + (dirty(cur) ? '（送信するまで決まりません）' : ''));
+    if (offDays.length) el('sumline').append('　お休みの日：' + offDays.join('・'));
+    const changed = data.months.filter((_, i) => dirty(i)).map(x => x.label);
+    el('count').textContent = m.label + '：' + sel[cur].size + '日 選択中' + (changed.length ? '（未送信：' + changed.join('・') + '）' : '');
+    el('go').disabled = busy || stale || !(anyDirty() || !m.submittedAt);
+  }
+  function bulk(test, on) {
+    if (!data || busy || stale) return;
+    const m = data.months[cur];
+    const days = m.days.filter(d => !d.past && d.status !== 'off' && d.status !== 'on' && test(d));
+    if (!on) {
+      days.forEach(d => sel[cur].delete(d.date));
+    } else days.forEach(d => sel[cur].add(d.date));
+    render();
+    el('msg').className = 'msg'; el('msg').textContent = 'まだ送信していません。よければ下の「送信する」を押してください。';
+  }
+  el('qWd').onclick = () => bulk(d => d.dow !== '土' && d.dow !== '日', true);
+  el('qWe').onclick = () => bulk(d => d.dow === '土' || d.dow === '日', true);
+  el('qClr').onclick = () => bulk(() => true, false);
+  if (el('none')) el('none').onclick = () => {
+    const m = data.months[cur];
+    m.days.forEach(d => { if (!d.past && d.status !== 'on') sel[cur].delete(d.date); });
+    render();
+  };
+  el('go').onclick = () => {
+    if (busy || stale) return;
+    const payload = data.months.map((m, i) => ({ m, i })).filter(x => dirty(x.i) || (x.i === cur && !x.m.submittedAt))
+      .map(x => ({ month: x.m.month, dates: Array.from(sel[x.i]) }));
+    if (!payload.length) return;
+    busy = true; el('go').textContent = '送信中…'; render(); el('msg').textContent = '';
+    google.script.run.withSuccessHandler(r => {
+      busy = false; el('go').textContent = '送信する';
+      el('msg').className = 'msg ok';
+      el('msg').textContent = r.result.map(x => Number(x.month.split('-')[1]) + '月：' + x.count + '日').join('、') + ' を送信しました。ありがとうございます。';
+      load(true);
+    }).withFailureHandler(e => { busy = false; el('go').textContent = '送信する'; render(); el('msg').className = 'msg err'; el('msg').textContent = '送信できませんでした：' + e.message; })
+      .staffSubmit(TOKEN, payload);
+  };
+  window.addEventListener('beforeunload', e => { if (anyDirty() || (fare && fareChanged().length)) { e.preventDefault(); e.returnValue = ''; } });
+  function showError(msg) {
+    document.querySelectorAll('.tabs,.state,.sumline,.grid,.quick,.legend,.none,.note,.bar').forEach(x => { x.style.display = 'none'; });
+    el('title').textContent = '出勤できる日のお知らせ';
+    el('lead').className = 'lead err';
+    el('lead').textContent = msg + '\nメールでお送りした「本人専用のリンク」から開いてください。わからない場合は corporate@waysgroup.info までご連絡ください。';
+    el('lead').style.whiteSpace = 'pre-wrap';
+  }
+  if (TOKEN.length !== 32) showError('このリンクは使えません。'); else load();
+</script>
+</body>
+</html>
