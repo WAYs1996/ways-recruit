@@ -72,6 +72,15 @@
   .fare .photo label.pick { display:block; text-align:center; min-height:44px; line-height:44px; border:1px dashed #9fb4ba; border-radius:10px; margin-top:6px; color:var(--main); font-weight:700; }
   .fare .photo input[type=file] { display:none; }
   .fare .photo select { font-size:15px; padding:6px; border-radius:8px; border:1px solid #9fb4ba; }
+  .fare .pf { font-size:12px; margin-left:4px; white-space:nowrap; }
+  .fare .pf.no { color:#b3261e; }
+  .fare .ph { border:1px solid #e0e7ea; border-radius:10px; padding:8px; margin-top:8px; }
+  .fare .ph.edit { border-color:#f2b705; box-shadow:0 0 0 2px #fbe3a0; }
+  .fare .chips { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; }
+  .fare .chips label { display:flex; align-items:center; gap:4px; border:1px solid #9fb4ba; border-radius:16px; padding:6px 10px; font-size:13px; min-height:36px; }
+  .fare .chips input { width:18px; height:18px; }
+  .fare .ph button { min-height:40px; border-radius:8px; border:1px solid #9fb4ba; background:#fff; font-size:13px; padding:0 12px; }
+  .fare .ph button.ok { background:var(--main); color:#fff; border:0; font-weight:700; }
 </style>
 </head>
 <body>
@@ -90,7 +99,8 @@
       <div><b>ICカードの利用履歴の写真</b>（月に1回以上。モバイルSuica・PASMO の履歴画面のスクリーンショットか、駅の券売機で印字した履歴の写真）</div>
       <div id="photoState" style="margin-top:4px"></div>
       <div id="photoMonthBox" style="margin-top:6px;display:none">どの月の分？ <select id="photoMonth"></select></div>
-      <label class="pick" for="photoFile" id="photoPick">写真を選んで送る</label><input type="file" id="photoFile" accept="image/*">
+      <label class="pick" for="photoFile" id="photoPick">写真を選んで送る（何枚でもまとめて選べます）</label><input type="file" id="photoFile" accept="image/*" multiple>
+      <div id="photoList"></div>
       <div class="msg" id="photoMsg"></div>
     </div>
   </div>
@@ -180,52 +190,77 @@
       r.appendChild(t('span', 'dl', d.label + (d.date === today ? '・今日' : '')));
       const i = t('input', 'amt'); i.inputMode = 'numeric'; i.placeholder = '0'; i.value = d.amount === '' ? '' : String(d.amount); i.dataset.orig = i.value; i.dataset.date = d.date;
       i.setAttribute('aria-label', d.label + 'の交通費（円）'); i.oninput = fareUpdate; i.readOnly = stale;
-      r.append(i, t('span', null, '円')); rows.appendChild(r);
+      r.append(i, t('span', null, '円'));
+      if (d.amount !== '' && Number(d.amount) > 0) r.appendChild(t('span', 'pf' + (d.proof ? '' : ' no'), d.proof ? '📷あり' : '写真なし'));
+      rows.appendChild(r);
     });
     const route = f.days.map(d => d.route).filter(Boolean).pop() || f.lastRoute || '';
     el('fareRoute').value = route; el('fareRoute').dataset.orig = route; el('fareRoute').oninput = fareUpdate;
     fareUpdate();
     renderPhotos(f);
   }
-  // ICカードの利用履歴の写真（2026-12-16 細田さん「A案」：月に1回以上。写真のない月は交通費が支払に入らない）
+  // ICカードの利用履歴の写真（2026-12-16 A案・2026-12-17：まとめて選べる・写真ごとに何日の分か・日ごとに写真の有無）
+  let editKey = null;
   function renderPhotos(f) {
     const pm = f.photoMonths || [], ph = f.photos || [];
-    const cnt = m => ph.filter(p => p.month === m).length;
     const st = el('photoState'); st.textContent = '';
-    pm.forEach(m => {
-      const n = cnt(m.month), d = t('div');
-      if (n) d.append(m.label + 'の分：' + n + '枚 送りました（最後 ' + ph.filter(p => p.month === m.month).map(p => p.at).pop() + '）');
-      else if (m.month === f.month && f.total > 0) d.append(t('span', 'warn', m.label + 'の分：まだありません。写真がないと' + m.label + 'の交通費は支払に入りません'));
-      else d.append(m.label + 'の分：まだありません');
-      st.appendChild(d);
-    });
+    const miss = (f.days || []).filter(d => Number(d.amount) > 0 && !d.proof).map(d => Number(d.date.slice(5, 7)) + '/' + Number(d.date.slice(8)));
+    if (miss.length) st.appendChild(t('div', 'warn', '写真のない日（' + miss.join('・') + '）の交通費は、支払に入りません。写真を送って、その日にチェックを付けてください'));
+    else if ((f.days || []).some(d => Number(d.amount) > 0)) st.appendChild(t('div', null, '交通費のある日は、すべて写真が付いています'));
     const sel = el('photoMonth'); sel.textContent = '';
     pm.forEach(m => { const o = document.createElement('option'); o.value = m.month; o.textContent = m.label; sel.appendChild(o); });
     el('photoMonthBox').style.display = pm.length > 1 ? 'block' : 'none';
+    const box = el('photoList'); box.textContent = '';
+    ph.slice().reverse().forEach((p, i) => {
+      const card = t('div', 'ph' + (p.key === editKey ? ' edit' : ''));
+      const ds = (f.photoDays || {})[p.month] || [];
+      card.appendChild(t('div', null, p.label + 'の写真（' + p.at + '）　' + (p.dates.length ? p.dates.map(d => Number(d.slice(5, 7)) + '/' + Number(d.slice(8))).join('・') + ' の分' : '何日の分か、まだ決まっていません')));
+      if (p.key === editKey) {
+        card.appendChild(t('div', null, 'この写真に写っている日にチェックを付けて、「この日の分にする」を押してください'));
+        const chips = t('div', 'chips'), boxes = [];
+        ds.forEach(d => { const l = t('label'), c = document.createElement('input'); c.type = 'checkbox'; c.value = d.date; c.checked = p.dates.indexOf(d.date) >= 0; boxes.push(c);
+          l.append(c, d.label.replace(/^\d+月/, '') + (d.amount !== '' ? ' ' + Number(d.amount).toLocaleString() + '円' : '')); chips.appendChild(l); });
+        if (!ds.length) chips.appendChild(t('span', 'muted', 'この月に出勤した日がまだありません'));
+        const ok = t('button', 'ok', 'この日の分にする'); ok.type = 'button';
+        ok.onclick = () => {
+          if (stale) return; ok.disabled = true; ok.textContent = '保存しています…';
+          google.script.run.withSuccessHandler(r => { editKey = nextUntagged(r); if (data) { data.fare = r; cacheSet(data); } renderFare(r); el('photoMsg').className = 'msg ok'; el('photoMsg').textContent = '写真の日を保存しました'; })
+            .withFailureHandler(e => { ok.disabled = false; ok.textContent = 'この日の分にする'; el('photoMsg').className = 'msg err'; el('photoMsg').textContent = '保存できませんでした：' + e.message; })
+            .staffFarePhotoDates(TOKEN, p.key, boxes.filter(c => c.checked).map(c => c.value));
+        };
+        card.append(chips, ok);
+      } else {
+        const b = t('button', null, '日を直す'); b.type = 'button'; b.style.marginTop = '6px';
+        b.onclick = () => { editKey = p.key; renderPhotos(fare); }; card.appendChild(b);
+      }
+      box.appendChild(card);
+    });
   }
+  function nextUntagged(f) { const p = (f.photos || []).slice().reverse().find(x => !x.dates.length); return p ? p.key : null; }
   function shrink(file) { // 長い辺 1600px の JPEG にする（送る時間を短く）
     return new Promise((res, rej) => {
       const url = URL.createObjectURL(file), img = new Image();
       img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)); const c = document.createElement('canvas');
         c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.85).split(',')[1]); };
+        URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.9).split(',')[1]); };
       img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('この写真は読めませんでした。スクリーンショット（PNG・JPEG）でお試しください')); };
       img.src = url;
     });
   }
+  const sendOne = (month, b64) => new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej).staffFarePhoto(TOKEN, { month, mime: 'image/jpeg', data: b64 }));
   el('photoFile').onchange = async () => {
-    const file = el('photoFile').files[0]; el('photoFile').value = '';
-    if (!file || !fare || stale) return;
-    el('photoPick').textContent = '送っています…'; el('photoMsg').textContent = '';
-    try {
-      const b64 = await shrink(file);
-      google.script.run.withSuccessHandler(f => {
-        el('photoPick').textContent = '写真を選んで送る';
-        if (data) { data.fare = f; cacheSet(data); }
-        renderFare(f); el('photoMsg').className = 'msg ok'; el('photoMsg').textContent = '写真を送りました。ありがとうございます。';
-      }).withFailureHandler(e => { el('photoPick').textContent = '写真を選んで送る'; el('photoMsg').className = 'msg err'; el('photoMsg').textContent = '送れませんでした：' + e.message; })
-        .staffFarePhoto(TOKEN, { month: el('photoMonth').value || fare.month, mime: 'image/jpeg', data: b64 });
-    } catch (e) { el('photoPick').textContent = '写真を選んで送る'; el('photoMsg').className = 'msg err'; el('photoMsg').textContent = e.message; }
+    const files = Array.from(el('photoFile').files || []); el('photoFile').value = '';
+    if (!files.length || !fare || stale) return;
+    const month = el('photoMonth').value || fare.month;
+    el('photoMsg').textContent = ''; let last = null, sent = 0, errs = [];
+    for (let i = 0; i < files.length; i++) {
+      el('photoPick').textContent = files.length > 1 ? '送っています… ' + files.length + '枚中' + (i + 1) + '枚目' : '送っています…';
+      try { last = await sendOne(month, await shrink(files[i])); sent++; } catch (e) { errs.push((i + 1) + '枚目：' + e.message); }
+    }
+    el('photoPick').textContent = '写真を選んで送る（何枚でもまとめて選べます）';
+    if (last) { editKey = nextUntagged(last) || last.newKey; if (data) { data.fare = last; cacheSet(data); } renderFare(last); }
+    el('photoMsg').className = 'msg ' + (errs.length ? 'err' : 'ok');
+    el('photoMsg').textContent = (sent ? sent + '枚送りました。写真の下で、何日の分かを確かめてください。' : '') + (errs.length ? '　送れなかった写真：' + errs.join('、') : '');
   };
   el('fareFill').onclick = () => {
     if (!fare || stale) return;

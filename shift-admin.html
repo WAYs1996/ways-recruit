@@ -125,7 +125,7 @@
   <table class="staff"><thead><tr><th>名前</th><th style="width:150px">この月</th><th style="width:120px">報酬（日額）</th><th style="width:250px">契約</th><th>稼働日ページ</th></tr></thead><tbody id="staff"></tbody></table>
   <p class="muted" id="inactive"></p>
   <h2>交通費</h2>
-  <p class="muted">本人が提出ページで、出勤した日の交通費（1日1,000円まで・区間つき）を入れます。承認はありません。月末で締め、前の月の分は本人が直せません。休みにした日の交通費は数えません。月に1回以上、ICカードの利用履歴の写真（前の月の分は翌月5日まで）が要ります。<b>写真のない月の交通費は支払に入りません</b>（⚠）。</p>
+  <p class="muted">本人が提出ページで、出勤した日の交通費（1日1,000円まで・区間つき）を入れます。承認はありません。月末で締め、前の月の分は本人が直せません。休みにした日の交通費は数えません。本人がICカードの利用履歴の写真を送り、写真ごとに何日の分かを付けます（前の月の分は翌月5日まで）。<b>写真の付いていない日の交通費は支払に入りません</b>。写真の文字は自動で読み取り、日付と金額が入力と合うかを確かめます（合わなければ ⚠。支払は止めないので、写真を見て決めてください）。</p>
   <div class="bar" id="fareMonths"></div>
   <div id="fareBox" class="muted">読み込み中…</div>
   <h2>AIオフィスとのつなぎ</h2>
@@ -403,11 +403,19 @@
       if (!f.people.length) { box.textContent = mLabel(f.month) + 'の交通費はまだありません。'; return; }
       box.appendChild(t('div', null, mLabel(f.month) + ' 合計 ' + f.total.toLocaleString() + '円'));
       f.people.forEach(p => {
-        const d = t('details'); const sm = t('summary', null, p.name + '：' + p.days + '日 ' + p.total.toLocaleString() + '円　');
-        if (p.proof) sm.appendChild(t('span', 'muted', '写真 ' + p.photos.length + '枚')); else { const w = t('b', null, '⚠ 写真なし（支払に入りません）'); w.style.color = '#b3261e'; sm.appendChild(w); }
+        const d = t('details'); const sm = t('summary', null, p.name + '：' + p.days + '日 ' + p.total.toLocaleString() + '円 → 支払に入る ' + (p.proofTotal || 0).toLocaleString() + '円　');
+        const red = x => { const w = t('b', null, x); w.style.color = '#b3261e'; return w; };
+        if (p.missing && p.missing.length) sm.appendChild(red('⚠ 写真なし ' + p.missing.length + '日　'));
+        if (p.warn) sm.appendChild(red('⚠ 写真と合わない ' + p.warn + '日'));
+        if (!(p.missing && p.missing.length) && !p.warn) sm.appendChild(t('span', 'muted', '写真 ' + p.photos.length + '枚・すべて確認'));
         d.appendChild(sm);
-        (p.photos || []).forEach((x, i) => { const a = t('a', null, '　写真' + (i + 1) + '（' + x.at + '）'); a.href = x.url; a.target = '_blank'; a.rel = 'noopener'; d.appendChild(t('div')).appendChild(a); });
-        p.list.forEach(x => d.appendChild(t('div', null, '　' + x.label + ' ' + x.amount.toLocaleString() + '円' + (x.route ? '（' + x.route + '）' : ''))));
+        (p.photos || []).forEach((x, i) => { const a = t('a', null, '　写真' + (i + 1) + '（' + x.at + '・' + (x.dates && x.dates.length ? x.dates.map(z => Number(z.slice(5, 7)) + '/' + Number(z.slice(8))).join('・') : '日の指定なし') + '）'); a.href = x.url; a.target = '_blank'; a.rel = 'noopener'; d.appendChild(t('div')).appendChild(a); });
+        p.list.forEach(x => {
+          const row = t('div', null, '　' + x.label + ' ' + x.amount.toLocaleString() + '円' + (x.route ? '（' + x.route + '）' : '') + '　');
+          if (!x.proof) row.appendChild(red('写真なし（支払に入らない）'));
+          else if (x.check) { const ok = x.check.st === 'ok', wait = x.check.st === 'wait'; const c = ok || wait ? t('span', 'muted', (ok ? '✓ ' : '') + x.check.text) : red('⚠ ' + x.check.text); row.appendChild(c); }
+          d.appendChild(row);
+        });
         box.appendChild(d);
       });
     } catch (e) { el('fareBox').textContent = '交通費を読めませんでした'; }
